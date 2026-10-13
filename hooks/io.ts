@@ -7,6 +7,7 @@ export type Io = {
   fs: {
     list(dir: string): Promise<FsEntry[]>
     stat(path: string): Promise<FsStat>
+    read(path: string): Promise<string>
     exists(path: string): Promise<boolean>
   }
   clock: {

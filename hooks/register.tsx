@@ -13,6 +13,7 @@ import { createActivityLog } from './activity/log'
 import { createScanner } from './scan/scan'
 import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
+import { createPreviewer } from './preview/preview'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -55,8 +56,6 @@ let lastPress = { key: '', at: 0 }
 let noNerd = false
 let glyphSetting = 'auto'
 let openWithSetting = ''
-let previewed: { path: string; text: string; note: string } | null = null
-let previewRows = 20
 let follow = true
 let followClaude = true
 let showReads = true
@@ -81,6 +80,7 @@ const flasher = createFlasher(keepTop)
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
+const previewer = createPreviewer()
 const scanner = createScanner({
   lister,
   refresher,
@@ -88,9 +88,9 @@ const scanner = createScanner({
   pruneArgs,
   sizer,
   searcher,
+  previewer,
   shows: () => ({ reads: showReads, writes: showWrites }),
   activityLog,
-  touched,
   home: () => home,
   follows: () => follow,
 })
@@ -144,7 +144,7 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
 
 function ioFor($: EngineInterface): Io {
   return {
-    fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), exists: path => exists($, path) },
+    fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), read: path => $.fs.read(path), exists: path => exists($, path) },
     process: { run: (argv, init) => $.process.run(argv, init) },
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
@@ -243,26 +243,6 @@ async function exists($: EngineInterface, path: string): Promise<boolean> {
   }
 }
 
-async function touched(io: Io, paths: string[], tone: string, show: boolean): Promise<void> {
-  if (tone !== 'purple' && previewed && paths.map(posix).includes(previewed.path)) previewed = null
-  if (await io.tree.followCwd()) return
-  const t = await io.tree.get()
-  if (!t.root) return
-  const within = paths.map(posix).filter(p => inside(t.root, p))
-  if (within.length === 0) return
-  if (tone !== 'purple') {
-    searcher.forget()
-    await sizer.stale(io, within)
-    await lister.revealPaths(io, within.map(dirname))
-    await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
-    await refresher.refresh(io)
-  } else await lister.revealPaths(io, within)
-  if (!show) return
-  const tones: Record<string, string> = {}
-  for (const p of within) tones[p] = tone
-  await flasher.flash(io, tones)
-}
-
 async function reveal($: EngineInterface, paths: string[]): Promise<void> {
   if (await followCwd($)) return
   await lister.revealPaths(ioFor($), paths)
@@ -293,83 +273,8 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
   }
 }
 
-const PREVIEW_CHARS = 90_000
-const PREVIEW_LINE = 2_000
-
-function fitSerialized(lines: string[], max: number): string[] {
-  let size = 0
-  for (let i = 0; i < lines.length; i++) {
-    size += JSON.stringify(lines[i]).length
-    if (size > max) return lines.slice(0, i)
-  }
-  return lines
-}
-
-async function loadPreview($: EngineInterface, path: string): Promise<void> {
-  let text = ''
-  let note = ''
-  try {
-    const stat = await $.fs.stat(path)
-    if (stat.size > 4_000_000) note = `${formatSize(stat.size)}, too large to preview`
-    else {
-      text = await $.fs.read(path)
-      if (text.slice(0, 8000).includes('\0')) {
-        text = ''
-        note = `binary file, ${formatSize(stat.size)}`
-      }
-    }
-  } catch (err) {
-    note = `could not read: ${String((err as Error)?.message ?? err).split('\n')[0]}`
-  }
-  const total = text.length
-  let lines = text.slice(0, PREVIEW_CHARS).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').split('\n')
-  if (total > PREVIEW_CHARS && lines.length > 1) lines.pop()
-  lines = lines.map(l => (l.length > PREVIEW_LINE ? `${l.slice(0, PREVIEW_LINE)}…` : l))
-  const fit = fitSerialized(lines, PREVIEW_CHARS)
-  if (total > PREVIEW_CHARS || fit.length < lines.length) note = `first ${fit.length.toLocaleString('en')} lines of ${total.toLocaleString('en')} characters`
-  previewed = { path, text: fit.join('\n'), note }
-}
-
-async function showPreview($: EngineInterface, path: string): Promise<void> {
-  await loadPreview($, path)
-  await patch($, () => ({ preview: path, previewTop: 0, selected: path }))
-}
-
-async function closePreview($: EngineInterface): Promise<void> {
-  await patch($, () => ({ preview: '', previewTop: 0 }))
-}
-
-async function scrollPreview($: EngineInterface, by: number): Promise<void> {
-  const t = await get($)
-  const last = Math.max(0, (previewed?.text.split('\n').length ?? 1) - previewRows)
-  const top = Math.max(0, Math.min(last, t.previewTop + by))
-  if (top !== t.previewTop) await patch($, () => ({ previewTop: top }))
-}
-
-function previewLines(text: string, top: number, rows: number, markdown: boolean): { text: string; top: number } {
-  const lines = text.split('\n')
-  const from = Math.max(0, Math.min(top, lines.length - 1))
-  let shown = lines.slice(from, from + rows)
-  if (markdown) {
-    // Reopen a code fence the window starts inside, so the rest is not read as prose.
-    let fence = ''
-    let opener = ''
-    for (const line of lines.slice(0, from)) {
-      const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-      if (!m) continue
-      const mark = m[1] ?? ''
-      if (!fence) {
-        fence = mark
-        opener = line.trimStart()
-      } else if (mark[0] === fence[0] && mark.length >= fence.length && !(m[2] ?? '').trim()) fence = ''
-    }
-    if (fence) shown = [opener, ...shown]
-  }
-  return { text: shown.join('\n'), top: from }
-}
-
 async function openFile($: EngineInterface, path: string, external = false): Promise<void> {
-  if (!external && openWithSetting.trim() === 'preview') return showPreview($, path)
+  if (!external && openWithSetting.trim() === 'preview') return previewer.show(ioFor($), path)
   const os = await osName($)
   const native = (p: string) => (os === 'win32' ? p.replace(/\//g, '\\') : p)
   const custom = external ? null : openWithCommand(openWithSetting, native(path), native(dirname(path)))
@@ -521,7 +426,7 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const result = await next(e)
     if (result.deny || result.isError || e.tool !== 'Read' || !showReads) return result
-    void touched(ioFor($), [posix(e.file_path)], 'purple', true)
+    void scanner.touched(ioFor($), [posix(e.file_path)], 'purple', true)
     return result
   })
 
@@ -532,7 +437,7 @@ export const register: Register = (on, options) => {
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
-    void touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), home)), 'purple', true)
+    void scanner.touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), home)), 'purple', true)
     return result
   })
 
@@ -570,10 +475,10 @@ export const register: Register = (on, options) => {
     }
     if (typeof data.key !== 'string') return {}
     if (t.preview) {
-      const page = Math.max(1, previewRows - 2)
+      const page = Math.max(1, previewer.rows() - 2)
       const by: Record<string, number> = { up: -1, k: -1, down: 1, j: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity }
-      if (data.key === 'left' || data.key === 'h') await closePreview($)
-      else if (data.key in by) await scrollPreview($, by[data.key] ?? 0)
+      if (data.key === 'left' || data.key === 'h') await previewer.close(ioFor($))
+      else if (data.key in by) await previewer.scroll(ioFor($), by[data.key] ?? 0)
       return {}
     }
     const rows = visibleRows(t)
@@ -637,7 +542,7 @@ export const register: Register = (on, options) => {
     if (nativeScroll) return next(e)
     const t = await get($)
     if (t.preview) {
-      await scrollPreview($, Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
+      await previewer.scroll(ioFor($), Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
       return {}
     }
     const to = Math.max(0, Math.min(view.max, (t.scroll ?? view.from) + Math.sign(e.by) * Math.max(3, Math.abs(e.by))))
@@ -706,18 +611,13 @@ export const register: Register = (on, options) => {
       return text.length <= room ? <Text color={theme.muted}>{`${text} `}</Text> : null
     }
     if (t.preview) {
-      if (previewed?.path !== t.preview) await loadPreview($, t.preview)
-      const p = previewed
-      const markdown = /\.(md|markdown|mdx)$/i.test(t.preview)
-      const all = (p?.text ?? '').split('\n').length
-      previewRows = nativeScroll ? all : Math.max(4, (e.props.scroll?.bodyRows ?? 40) - (p?.note ? 2 : 1))
-      const win = previewLines(p?.text ?? '', nativeScroll ? 0 : Math.min(t.previewTop, Math.max(0, all - previewRows)), previewRows, markdown)
+      const win = await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, nativeScroll)
       const name = t.preview !== t.root && inside(t.root, t.preview) ? relative(t.root, t.preview) : shortPath(t.preview)
       const external = { id: 'external', label: unicode ? '↗' : '\u{f08e}', dim: true, hint: 'open in default app' }
       return (
         <Box flexDirection="column" minHeight={Math.max(1, e.props.scroll?.bodyRows ?? 1)} backgroundColor={theme.bg || undefined}>
           <Box flexDirection="row">
-            <Button key="back" plain label={unicode ? '← files' : '\u{f004d} files'} onPress={() => void closePreview($)} />
+            <Button key="back" plain label={unicode ? '← files' : '\u{f004d} files'} onPress={() => void previewer.close(ioFor($))} />
             <Text> </Text>
             <Box flexShrink={1} flexGrow={1}>
               <Text bold wrap="truncate-start">{name}</Text>
@@ -725,11 +625,11 @@ export const register: Register = (on, options) => {
             {hint([external], 8 + name.length)}
             {button(external)}
           </Box>
-          {p?.note ? <Text dimColor>{p.note}</Text> : null}
+          {win.note ? <Text dimColor>{win.note}</Text> : null}
           <Client
             key="rows"
             module="./rows.tsx"
-            props={{ rows: [], active: '', activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer: false, preview: { text: win.text, path: t.preview, startLine: win.top + 1, markdown } } satisfies RowsProps}
+            props={{ rows: [], active: '', activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer: false, preview: { text: win.text, path: t.preview, startLine: win.top + 1, markdown: win.markdown } } satisfies RowsProps}
           />
         </Box>
       )

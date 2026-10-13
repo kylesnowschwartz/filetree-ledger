@@ -5,11 +5,12 @@ import type { createActivityLog } from '../activity/log'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from '../edits/result'
 import type { createFlasher } from '../flash/flash'
 import type { Io } from '../io'
-import { dirname, inside, join, rootOfDisk, underAny } from '../paths/posix'
+import { dirname, inside, join, posix, rootOfDisk, underAny } from '../paths/posix'
 import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
+import type { createPreviewer } from '../preview/preview'
 import type { createSearcher } from '../search/search'
 import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
@@ -33,9 +34,8 @@ export type ScanDeps = {
   pruneArgs: (root: string, ignored?: string[]) => string[]
   sizer: ReturnType<typeof createSizer>
   searcher: ReturnType<typeof createSearcher>
+  previewer: ReturnType<typeof createPreviewer>
   shows: () => { reads: boolean; writes: boolean }
-  // Lists, reveals and flashes paths a tool touched.
-  touched: (io: Io, paths: string[], tone: string, show: boolean) => Promise<void>
   home: () => string
   follows: () => boolean
 }
@@ -209,6 +209,27 @@ export function createScanner(deps: ScanDeps) {
     })
   }
 
+  // Lists, reveals and flashes paths a tool touched; purple is a read, any other tone a write.
+  async function touched(io: Io, paths: string[], tone: string, show: boolean): Promise<void> {
+    if (tone !== 'purple') deps.previewer.forget(paths)
+    if (await io.tree.followCwd()) return
+    const t = await io.tree.get()
+    if (!t.root) return
+    const within = paths.map(posix).filter(p => inside(t.root, p))
+    if (within.length === 0) return
+    if (tone !== 'purple') {
+      deps.searcher.forget()
+      await deps.sizer.stale(io, within)
+      await lister.revealPaths(io, within.map(dirname))
+      await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
+      await refresher.refresh(io)
+    } else await lister.revealPaths(io, within)
+    if (!show) return
+    const tones: Record<string, string> = {}
+    for (const p of within) tones[p] = tone
+    await flasher.flash(io, tones)
+  }
+
   async function sinceNow(io: Io, writes: boolean): Promise<Since> {
     const ms = await io.clock.now()
     const os = await io.os()
@@ -284,11 +305,11 @@ export function createScanner(deps: ScanDeps) {
       if (edit && !isStaged(edit))
         void (async () => {
           const file = editedFile(edit, await io.session.cwd())
-          if (file) await deps.touched(io, [file], 'orange', deps.shows().writes)
+          if (file) await touched(io, [file], 'orange', deps.shows().writes)
         })().catch(err => io.ui.toast(`could not show the ${tool} in the tree: ${err instanceof Error ? err.message : String(err)}`))
     }
     return result
   }
 
-  return { afterToolCall, settleBackground }
+  return { afterToolCall, settleBackground, touched }
 }
