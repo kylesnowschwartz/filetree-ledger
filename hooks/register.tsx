@@ -1,4 +1,4 @@
-import { type EngineInterface, type Register, type Timer, update } from 'claude-code'
+import { type EngineInterface, type Register, update } from 'claude-code'
 import type { ButtonProps } from './button'
 
 import type { Activity, FileNode, FileTree, Theme } from '../types'
@@ -20,12 +20,15 @@ import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
 import { createRefresher, detectRepo } from './repo/repo'
+import { createGitWatch } from './repo/watch'
+import { createSyncer } from './sync/sync'
+import { createRootChoice } from './tree/root'
+import { createAgeTick } from './pane/age-tick'
 import {
   emptyTree,
-  openDirs,
   dropBelow,
 } from './tree/model'
-import { ancestorsOf, dirname, inside, join, posix, resolve, useDrives } from './paths/posix'
+import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
@@ -34,18 +37,13 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const AGE_TICK_MS = 60_000
 
 // Replaced by the options when the hooks module registers.
 let settings: Settings = readSettings(undefined)
-let ageTick: Timer | null = null
-let follow = true
-let lastSync = 0
-let noDock = false
-let lastRoot = ''
-// The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
-let watchedGitDir = ''
 const host = createHost()
+const rootChoice = createRootChoice()
+const gitWatch = createGitWatch()
+const ageTick = createAgeTick()
 const lister = createLister()
 const refresher = createRefresher()
 const viewport = createViewport()
@@ -53,6 +51,7 @@ const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, settings
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, host })
+const syncer = createSyncer({ lister, refresher, searcher })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
 const opener = createOpener({ previewer, openWith: () => settings.openWith })
@@ -67,7 +66,7 @@ const scanner = createScanner({
   previewer,
   shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),
   activityLog,
-  follows: () => follow,
+  follows: () => rootChoice.followsCwd,
 })
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
@@ -107,7 +106,7 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
 }
 
 function paneActionsFor($: EngineInterface): PaneActions {
-  return { pressHeader: id => pressHeader($, id), sync: () => sync($), openNode: n => openNode($, n) }
+  return { pressHeader: id => pressHeader($, id), sync: () => syncer.sync(ioFor($)), openNode: n => openNode($, n) }
 }
 
 function ioFor($: EngineInterface): Io {
@@ -132,20 +131,20 @@ function ioFor($: EngineInterface): Io {
 async function reset($: EngineInterface, root: string, focus = false): Promise<void> {
   const prev = await get($)
   flasher.stop()
-  lastRoot = root
+  rootChoice.last = root
   searcher.forget()
   sizer.cancel()
   await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : settings.sizeDefault }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
-  else if (!noDock) await $.ui.open({ id: PANE, title })
+  else if (rootChoice.docks) await $.ui.open({ id: PANE, title })
   await lister.loadDirs(ioFor($), [root])
   await detectRepo(ioFor($))
   await refresher.refresh(ioFor($))
 }
 
 async function followCwd($: EngineInterface): Promise<boolean> {
-  if (!follow) return false
+  if (!rootChoice.followsCwd) return false
   const cwd = await cwdOf($)
   const t = await get($)
   if (t.root === cwd) return false
@@ -153,36 +152,6 @@ async function followCwd($: EngineInterface): Promise<boolean> {
   return true
 }
 
-
-async function gitDir($: EngineInterface, cwd: string): Promise<string> {
-  for (let dir = cwd, i = 0; i < 64; i++) {
-    try {
-      const dot = join(dir, '.git')
-      const st = await $.fs.stat(dot)
-      if (st.kind === 'dir') return dot
-      const ref = /^gitdir:\s*(.+)$/m.exec(String(await $.fs.read(dot)))?.[1]?.trim()
-      if (ref) return resolve(dir, ref, host.home)
-    } catch {
-      const up = dirname(dir)
-      if (up === dir) return ''
-      dir = up
-      continue
-    }
-    return ''
-  }
-  return ''
-}
-
-async function sync($: EngineInterface, force = false): Promise<void> {
-  const now = await $.clock.now()
-  if (!force && now - lastSync < 2_000) return
-  lastSync = now
-  searcher.forget()
-  const t = await get($)
-  if (!t.root) return
-  await lister.loadDirs(ioFor($), [t.root, ...openDirs(t)])
-  if (t.top) await refresher.refresh(ioFor($))
-}
 
 async function exists($: EngineInterface, path: string): Promise<boolean> {
   try {
@@ -225,7 +194,7 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
 
 async function openNode($: EngineInterface, n: FileNode): Promise<void> {
   if (n.kind === 'dir') {
-    follow = false
+    rootChoice.followsCwd = false
     await reset($, n.id)
   } else await opener.openFile(ioFor($), n.id)
 }
@@ -233,10 +202,10 @@ async function openNode($: EngineInterface, n: FileNode): Promise<void> {
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
   const t = await get($)
   if (id === 'up') {
-    follow = false
+    rootChoice.followsCwd = false
     await reset($, dirname(t.root))
   } else if (id === 'cwd') {
-    follow = true
+    rootChoice.followsCwd = true
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
     searcher.forget()
@@ -258,7 +227,7 @@ function shortPath(path: string): string {
 
 export const register: Register = (on, options) => {
   settings = readSettings(options)
-  noDock = !settings.opensAtStart
+  rootChoice.docks = settings.opensAtStart
   registerLedger(on)
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'filetree', description: 'Show the file tree; args: [path] (no path = cwd)' })
@@ -277,15 +246,14 @@ export const register: Register = (on, options) => {
       }
       await themeWatcher.load(ioFor($))
       themeWatcher.watch(ioFor($))
-      ageTick?.cancel()
-      ageTick = settings.showAge ? $.clock.every(AGE_TICK_MS, () => $.ui.invalidate('ui.render')) : null
+      ageTick.restart(ioFor($), settings.showAge)
       const t = await get($)
       if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
       if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
-      if (!t.root || t.nodes.length === 0 || (follow && t.root !== cwd)) await reset($, cwd)
-      else if (!noDock) await $.ui.open({ id: PANE, title: `Files: ${t.root.split('/').pop() || t.root}` })
+      if (!t.root || t.nodes.length === 0 || (rootChoice.followsCwd && t.root !== cwd)) await reset($, cwd)
+      else if (rootChoice.docks) await $.ui.open({ id: PANE, title: `Files: ${t.root.split('/').pop() || t.root}` })
     })()
     return next(e)
   })
@@ -296,13 +264,13 @@ export const register: Register = (on, options) => {
     const terminal = await $.session.surfaces().then(s => s.includes('terminal'), () => true)
     if (terminal && !e.presentation.isFullscreen) return { text: 'filetree shows in the sidebar, which needs the fullscreen layout. Run /tui fullscreen, then /filetree.' }
     if (terminal && e.presentation.columns < 110) return { text: 'filetree shows in the sidebar, which needs a terminal at least 110 columns wide. Widen it, then run /filetree.' }
-    noDock = false
+    rootChoice.docks = true
     const arg = (e.args ?? '').trim()
     const cwd = await cwdOf($)
-    follow = !arg
+    rootChoice.followsCwd = !arg
     const root = arg ? resolve(cwd, arg, host.home) : cwd
     await reset($, root, true)
-    return { text: `File tree on ${shortPath(root)}${follow ? ' (follows the cwd)' : ''}.` }
+    return { text: `File tree on ${shortPath(root)}${rootChoice.followsCwd ? ' (follows the cwd)' : ''}.` }
   })
 
   on('tool.call', async ($, e, next) => scanner.afterToolCall(ioFor($), e, next))
@@ -332,14 +300,13 @@ export const register: Register = (on, options) => {
     if (e.source === 'clear' || e.source === 'resume' || e.source === 'fork') {
       void (async () => {
         await themeWatcher.load(ioFor($))
-        const root = follow || !lastRoot ? await cwdOf($) : lastRoot
+        const root = rootChoice.followsCwd || !rootChoice.last ? await cwdOf($) : rootChoice.last
         const t = await get($)
         if (t.root !== root || t.nodes.length === 0) await reset($, root)
       })()
     }
-    const gd = await gitDir($, posix(e.cwd))
-    watchedGitDir = gd
-    return gd ? { ...result, watchPaths: [...(result.watchPaths ?? []), join(gd, 'index'), join(gd, 'HEAD')] } : result
+    const watched = await gitWatch.watch(ioFor($), posix(e.cwd), host.home)
+    return watched.length ? { ...result, watchPaths: [...(result.watchPaths ?? []), ...watched] } : result
   })
 
   on('classic.CwdChanged', async ($, e, next) => {
@@ -351,13 +318,13 @@ export const register: Register = (on, options) => {
   on('classic.FileChanged', async ($, e, next) => {
     const result = await next(e)
     const file = posix(e.file_path)
-    if (/\/\.git\//.test(file) || (watchedGitDir !== '' && inside(watchedGitDir, file))) $.clock.after(300, () => void sync($, true))
+    if (gitWatch.covers(file)) $.clock.after(300, () => void syncer.sync(ioFor($), true))
     return result
   })
 
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const result = await next(e)
-    void sync($)
+    void syncer.sync(ioFor($))
     return result
   })
 
@@ -365,7 +332,7 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     void scanner.settleBackground(ioFor($), e.text)
-    if (!(await followCwd($))) void sync($)
+    if (!(await followCwd($))) void syncer.sync(ioFor($))
     const t = await get($)
     const context = [...(e.context ?? [])]
     if (t.selected && (await exists($, t.selected))) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${t.selected}`)
@@ -401,7 +368,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     if (e.surface === 'terminal' && e.props.placement === 'inline') {
-      noDock = true
+      rootChoice.docks = false
       void $.ui.close({ id: PANE }).catch(() => undefined)
       const { Box: Empty } = $.ui.resolve(e)
       return <Empty />
@@ -426,7 +393,7 @@ export const register: Register = (on, options) => {
       hovered: viewport.hovered,
       nativeScroll: viewport.nativeScroll,
       followClaude: settings.followClaude,
-      follow,
+      follow: rootChoice.followsCwd,
       showHints: settings.showHints,
       showAge: settings.showAge,
       pointer: host.pointer,
