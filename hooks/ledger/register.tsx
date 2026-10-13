@@ -3,7 +3,9 @@ import { type CommandSpec, type EngineInterface, type On, type ToolCallInput, ty
 import type { Ledger } from '../../types'
 import { posix } from '../tree'
 import { treeBadges } from './badge'
-import { addAgent, addEdit, addTyped, countChange, emptyLedger, ledgerFrom, startTurn, turnOf } from './model'
+import { countChange } from './diff'
+import { addAgent, addEdit, addTyped, emptyLedger, ledgerFrom, startTurn, turnOf } from './model'
+import { editedFile, editResultOf, isStaged, spawnedAgentId } from './result'
 import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
@@ -35,25 +37,27 @@ export function badgesFor(stored: unknown): Record<string, string> {
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
 async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
   if (call.deny || call.isError || !e.tool_use_id) return
-  const out = call.result && typeof call.result === 'object' ? (call.result as Record<string, unknown>) : {}
-  const tool = String(e.tool)
-  const id = e.tool_use_id
   const loop = e.agentId ?? ''
-  if (tool === 'Agent') {
-    const agentId = out.agentId
-    if (typeof agentId === 'string' && agentId) await changeLedger($, l => addAgent(l, agentId, { id, agentId: loop, turn: turnOf(l, loop) }))
-    return
-  }
-  // A staged edit waits for the machine owner's review and leaves the file unchanged.
-  if (out.staged === true) return
-  // The result's path is absolute where the argument may be relative, and the tree's ids are absolute.
-  const args = e as unknown as Record<string, unknown>
-  const path = [out.filePath, out.notebook_path, args.file_path, args.notebook_path].find((p): p is string => typeof p === 'string' && p !== '')
-  if (!path) return
-  const counts = countChange(tool, out)
-  await changeLedger($, l =>
-    addEdit(l, { id, turn: turnOf(l, loop), agentId: loop, tool, file: posix(path), added: counts?.added ?? null, removed: counts?.removed ?? null }),
-  )
+  if (e.tool === 'Agent') await recordSpawn($, e.tool_use_id, loop, call.result)
+  else await recordEdit($, e.tool_use_id, loop, e, call.result)
+}
+
+async function recordSpawn($: EngineInterface, id: string, loop: string, result: unknown): Promise<void> {
+  const spawned = spawnedAgentId(result)
+  if (spawned) await changeLedger($, l => addAgent(l, spawned, { id, agentId: loop, turn: turnOf(l, loop) }))
+}
+
+async function recordEdit($: EngineInterface, id: string, loop: string, e: ToolCallInput, result: unknown): Promise<void> {
+  const edit = editResultOf(String(e.tool), result)
+  if (!edit || isStaged(edit)) return
+  const file = editedFile(edit, e)
+  if (!file) return
+  const counts = countChange(edit)
+  await changeLedger($, l => addEdit(l, { id, turn: turnOf(l, loop), agentId: loop, tool: edit.tool, file, added: counts?.added ?? null, removed: counts?.removed ?? null }))
+}
+
+function reasonOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
 }
 
 // The engine scrolls the transcript only for a person's press, so this runs from onPress alone.
@@ -66,7 +70,7 @@ function jump($: EngineInterface, target: string | undefined): Promise<void> {
     r => {
       if (r.deny) $.ui.toast(`Could not jump to the edit: ${r.deny}`)
     },
-    err => $.ui.toast(`Could not jump to the edit: ${err instanceof Error ? err.message : String(err)}`),
+    err => $.ui.toast(`Could not jump to the edit: ${reasonOf(err)}`),
   )
 }
 
@@ -84,14 +88,14 @@ export function registerLedger(on: On): void {
 
   on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Agent)$/ }, async ($, e, next) => {
     const call = await next(e)
-    void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${err instanceof Error ? err.message : String(err)}`))
+    void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
     return call
   })
 
   // A cleared or resumed conversation no longer draws the rows the old edits point at.
   on('classic.SessionStart', { source: ['clear', 'resume'] }, async ($, e, next) => {
     const result = await next(e)
-    void changeLedger($, () => emptyLedger()).catch(err => $.ui.toast(`The session ledger could not clear: ${err instanceof Error ? err.message : String(err)}`))
+    void changeLedger($, () => emptyLedger()).catch(err => $.ui.toast(`The session ledger could not clear: ${reasonOf(err)}`))
     return result
   })
 

@@ -4,9 +4,7 @@ const HEADLINE_CHARS = 60
 const AGENT_NESTING_LIMIT = 16
 const TYPED_WAITING_LIMIT = 8
 
-export type LineCounts = { added: number; removed: number }
 export type FileEdits = { file: string; edits: LedgerEdit[]; added: number; removed: number; unknown: boolean; turns: number[] }
-type Hunk = { lines?: unknown }
 
 export function emptyLedger(): Ledger {
   return { turn: 0, headlines: [], typed: [], edits: [], agents: {} }
@@ -15,38 +13,6 @@ export function emptyLedger(): Ledger {
 // What the state store holds is whatever an earlier load of this code wrote, or nothing yet.
 export function ledgerFrom(stored: unknown): Ledger {
   return stored && typeof stored === 'object' ? { ...emptyLedger(), ...(stored as Partial<Ledger>) } : emptyLedger()
-}
-
-// Lines a file holds: a final newline ends the last line rather than starting another.
-export function contentLines(text: string): number {
-  if (!text) return 0
-  const lines = text.split('\n').length
-  return text.endsWith('\n') ? lines - 1 : lines
-}
-
-export function patchCounts(hunks: readonly Hunk[]): LineCounts {
-  let added = 0
-  let removed = 0
-  for (const hunk of hunks) {
-    for (const line of Array.isArray(hunk.lines) ? hunk.lines : []) {
-      if (typeof line !== 'string') continue
-      if (line.startsWith('+')) added += 1
-      else if (line.startsWith('-')) removed += 1
-    }
-  }
-  return { added, removed }
-}
-
-// Counts come from the diff the tool applied, never from its arguments: an old_string carries
-// context lines the model quoted, so it overstates what changed. Null when the result has no diff.
-export function countChange(tool: string, result: unknown): LineCounts | null {
-  const out = result && typeof result === 'object' ? (result as Record<string, unknown>) : {}
-  if (tool === 'Write' && out.type === 'create' && typeof out.content === 'string') return { added: contentLines(out.content), removed: 0 }
-  const hunks = Array.isArray(out.structuredPatch) ? (out.structuredPatch as Hunk[]) : null
-  if (hunks?.length) return patchCounts(hunks)
-  // A Write whose diff is empty either changed nothing or timed out diffing; only the first is known.
-  if (tool === 'Write' && hunks && typeof out.originalFile === 'string' && out.originalFile === out.content) return { added: 0, removed: 0 }
-  return null
 }
 
 export function headline(text: string): string {

@@ -1,7 +1,10 @@
+import type { ToolCallInput } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { editText, fileText, treeBadges, turnsText } from '../hooks/ledger/badge'
-import { addTyped, contentLines, countChange, emptyLedger, filesOf, headline, jumpTargetOf, ledgerFrom, rootCallOf, startTurn, turnOf } from '../hooks/ledger/model'
+import { contentLines, countChange } from '../hooks/ledger/diff'
+import { addTyped, emptyLedger, filesOf, headline, jumpTargetOf, ledgerFrom, rootCallOf, startTurn, turnOf } from '../hooks/ledger/model'
+import { editedFile, editResultOf } from '../hooks/ledger/result'
 import type { AgentCall, Ledger } from '../types'
 
 const hunk = (lines: string[]) => ({ oldStart: 1, oldLines: 0, newStart: 1, newLines: 0, lines })
@@ -14,15 +17,25 @@ test('line counts come from the diff the tool applied, not from its arguments', 
   expect(contentLines('one')).toBe(1)
   expect(contentLines('one\ntwo\n')).toBe(2)
   expect(contentLines('one\ntwo')).toBe(2)
-  expect(countChange('Edit', { structuredPatch: [hunk([' ctx', '-a', '-b', '+c', ' ctx'])] })).toEqual({ added: 1, removed: 2 })
-  expect(countChange('MultiEdit', { structuredPatch: [hunk(['-x', '+y']), hunk([' c', '+z', '\\ No newline at end of file'])] })).toEqual({ added: 2, removed: 1 })
-  expect(countChange('Write', { type: 'create', content: 'a\nb\nc\n', structuredPatch: [] })).toEqual({ added: 3, removed: 0 })
-  expect(countChange('Write', { type: 'create', content: 'a\nb\nc', structuredPatch: [] })).toEqual({ added: 3, removed: 0 })
-  expect(countChange('Write', { type: 'update', content: 'n\n', originalFile: 'o\n', structuredPatch: [hunk(['-o', '+n'])] })).toEqual({ added: 1, removed: 1 })
-  expect(countChange('Write', { type: 'update', content: 'same\n', originalFile: 'same\n', structuredPatch: [] })).toEqual({ added: 0, removed: 0 })
-  expect(countChange('Write', { type: 'update', content: 'big', originalFile: null, structuredPatch: [] })).toBe(null)
-  expect(countChange('Edit', { structuredPatch: [] })).toBe(null)
-  expect(countChange('NotebookEdit', { new_source: 'x', old_source: 'y' })).toBe(null)
+  expect(countChange({ tool: 'Edit', result: { structuredPatch: [hunk([' ctx', '-a', '-b', '+c', ' ctx'])] } })).toEqual({ added: 1, removed: 2 })
+  expect(countChange({ tool: 'MultiEdit', result: { structuredPatch: [hunk(['-x', '+y']), hunk([' c', '+z', '\\ No newline at end of file'])] } })).toEqual({ added: 2, removed: 1 })
+  expect(countChange({ tool: 'Write', result: { type: 'create', content: 'a\nb\nc\n', structuredPatch: [] } })).toEqual({ added: 3, removed: 0 })
+  expect(countChange({ tool: 'Write', result: { type: 'create', content: 'a\nb\nc', structuredPatch: [] } })).toEqual({ added: 3, removed: 0 })
+  expect(countChange({ tool: 'Write', result: { type: 'update', content: 'n\n', originalFile: 'o\n', structuredPatch: [hunk(['-o', '+n'])] } })).toEqual({ added: 1, removed: 1 })
+  expect(countChange({ tool: 'Write', result: { type: 'update', content: 'same\n', originalFile: 'same\n', structuredPatch: [] } })).toEqual({ added: 0, removed: 0 })
+  expect(countChange({ tool: 'Write', result: { type: 'update', content: 'big', originalFile: null, structuredPatch: [] } })).toBe(null)
+  expect(countChange({ tool: 'Edit', result: { structuredPatch: [] } })).toBe(null)
+  expect(countChange({ tool: 'NotebookEdit', result: { new_source: 'x', old_source: 'y' } })).toBe(null)
+})
+
+test('an edit names its file by the absolute path in the result, not the relative path in its arguments', () => {
+  const edit: ToolCallInput = { tool: 'Edit', tool_use_id: 'e1', file_path: 'src/b.ts', old_string: 'a', new_string: 'b' }
+  const edited = editResultOf('Edit', { filePath: '/home/k/proj/src/b.ts', structuredPatch: [] })
+  expect(edited && editedFile(edited, edit)).toBe('/home/k/proj/src/b.ts')
+  const notebookEdit: ToolCallInput = { tool: 'NotebookEdit', tool_use_id: 'n1', notebook_path: 'n.ipynb', new_source: 'x' }
+  const notebook = editResultOf('NotebookEdit', { notebook_path: '/home/k/proj/n.ipynb' })
+  expect(notebook && editedFile(notebook, notebookEdit)).toBe('/home/k/proj/n.ipynb')
+  expect(editResultOf('Bash', {})).toBeUndefined()
 })
 
 test('a headline is the first non-blank line of the prompt, trimmed and cut to 60 characters', () => {
