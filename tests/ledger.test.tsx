@@ -6,14 +6,18 @@ const paneProps = (bodyColumns: number) => ({ title: 'x', isFocused: true, bodyC
 
 type Answer = (e: any) => unknown
 
-// The engine beneath the plugin: a small repo, and tool results the test chooses per call.
-function world(on: any, answer: Answer, toasts: string[] = []) {
+// The engine beneath the plugin: a small repo, and tool results the test chooses per call; while
+// session.isCwdDown holds, reads of the session directory go unanswered.
+function world(on: any, answer: Answer, toasts: string[] = [], session = { isCwdDown: false }) {
   mock.env(on, { HOME: '/home/k' })
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   mock.store(on)
   const dirs: Record<string, [string, 'file' | 'dir'][]> = { [ROOT]: [['src', 'dir'], ['notes', 'dir'], ['README.md', 'file']], [`${ROOT}/src`]: [['a.ts', 'file'], ['b.ts', 'file']], [`${ROOT}/notes`]: [['rel.txt', 'file']] }
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
-  on('session.cwd', () => ({ value: ROOT }))
+  on('session.cwd', () => {
+    if (session.isCwdDown) throw new Error('session directory unavailable')
+    return { value: ROOT }
+  })
   on('session.id', () => ({ value: 'test-session' }))
   on('command.register', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
@@ -238,4 +242,17 @@ test('a nested subagent edit made while its Agent calls still run has a row to j
   await innerCall
   answers.ag1?.()
   await outerCall
+})
+
+test('an edit still answers with its result when the session directory cannot be read, and the ledger says why it skipped it', { timeoutMs: 20_000 }, async ($, on) => {
+  const toasts: string[] = []
+  const session = { isCwdDown: false }
+  const clock = world(on, builtins, toasts, session)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  session.isCwdDown = true
+  const call = await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: 'notes/rel.txt', content: 'a\n' } as any)
+  await clock.settle()
+  expect(call).toMatchObject({ result: { type: 'create', filePath: 'notes/rel.txt' } })
+  expect(toasts).toContainEqual(expect.stringMatching(/^The session ledger could not record Write: /))
 })

@@ -1122,7 +1122,7 @@ export const register: Register = (on, options) => {
     const shell = tool === 'Bash' || tool === 'PowerShell'
     if (e.tool !== 'Edit' && e.tool !== 'Write' && e.tool !== 'NotebookEdit' && !shell) return next(e)
     const command = e.tool === 'Bash' ? e.command : shell && 'command' in e && typeof e.command === 'string' ? e.command : ''
-    const cwd = await cwdOf($)
+    const cwd = shell ? await cwdOf($) : ''
     const actions = gitActions(command)
     const quiet = !actions.length && readOnly(command)
     const since = await sinceNow($, shell && !quiet)
@@ -1158,9 +1158,14 @@ export const register: Register = (on, options) => {
       })()
       if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
     } else {
+      // An edit tool does not change the session's directory, so it is read after the call, where
+      // a failure cannot reach the call.
       const edit = editResultOf(tool, result.result)
-      const file = edit && editedFile(edit, cwd)
-      if (file) void touched($, [file], 'orange', showWrites)
+      if (edit)
+        void (async () => {
+          const file = editedFile(edit, await cwdOf($))
+          if (file) await touched($, [file], 'orange', showWrites)
+        })().catch(err => $.ui.toast(`could not show the ${tool} in the tree: ${err instanceof Error ? err.message : String(err)}`))
     }
     return result
   })

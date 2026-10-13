@@ -35,8 +35,11 @@ export function badgesFor(stored: unknown): Record<string, string> {
 }
 
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
-async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult, cwd: string): Promise<void> {
+// An edit tool does not change the session's directory, so reading it after the call is reading
+// it at the call.
+async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
   if (call.deny || call.isError || !e.tool_use_id) return
+  const cwd = posix(await $.session.cwd())
   await recordEdit($, e.tool_use_id, authorOf(e.agentId), e, call.result, cwd)
 }
 
@@ -88,9 +91,8 @@ export function registerLedger(on: On): void {
   })
 
   on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
-    const cwd = posix(await $.session.cwd())
     const call = await next(e)
-    void noteCall($, e, call, cwd).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
+    void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
     return call
   })
 

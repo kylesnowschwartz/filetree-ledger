@@ -54,6 +54,20 @@ test('an edit whose result names a relative path refreshes git and lists that fi
   await ui.unmount()
 })
 
+test('an edit still answers with its result when the session directory cannot be read, and the tree says why it skipped it', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.txt', 'file']] }, status: '', numstat: '' }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  w.cwdOutages = [0, 0, 0, 0]
+  const call = await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: 'a.txt', old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  expect(call).toEqual({ result: { filePath: 'a.txt' } })
+  expect(ran).toContainEqual(['toast', expect.stringMatching(/^could not show the Edit in the tree: ./)])
+})
+
 test('a failed scan says why, and a command that ran during it is still scanned', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/scratch'

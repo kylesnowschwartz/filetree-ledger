@@ -40,7 +40,7 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
   on('session.cwd', async () => {
     const outage = w.cwdOutages?.shift()
     if (outage !== undefined) {
-      await clock.sleep(outage)
+      if (outage > 0) await clock.sleep(outage)
       throw new Error('session directory unavailable')
     }
     return { value: w.cwd }
