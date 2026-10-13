@@ -202,6 +202,41 @@ test('a written file whose name holds a newline still shimmers', { timeoutMs: 20
   await ui.unmount()
 })
 
+test('a MultiEdit shimmers the file it changed', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/scratch'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file']] }, status: '', numstat: '' }
+  w.tool = e => (e.tool === 'MultiEdit' ? { result: { filePath: e.file_path } } : undefined)
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await $.tool.call({ tool: 'MultiEdit', file_path: `${root}/a.ts`, edits: [{ old_string: 'a', new_string: 'b' }] } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('a.ts', 'orange'))
+  await ui.unmount()
+})
+
+test('an edit staged for review leaves the file unchanged, so it does not shimmer', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/scratch'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['b.ts', 'file']] }, status: '', numstat: '' }
+  w.tool = e => (e.tool === 'Edit' ? { result: { filePath: e.file_path, staged: e.file_path.endsWith('a.ts') } } : undefined)
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/a.ts`, old_string: 'a', new_string: 'b' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/b.ts`, old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  const shown = await texts(ui)
+  expect(shown).toContain(shimmer('b.ts', 'orange'))
+  expect(shown).not.toContain(shimmer('a.ts', 'orange'))
+  await ui.unmount()
+})
+
 test('Windows: a commit run through the PowerShell tool shows as git activity', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = 'C:/Users/k/proj'

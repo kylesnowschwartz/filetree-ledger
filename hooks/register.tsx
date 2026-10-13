@@ -7,7 +7,7 @@ import { BRANCH_ICON, chainOf, type GitAction, gitActions, readOnly, readTargets
 import type { RowSpec, RowsProps, Seg } from './rows'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './icons'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
-import { editedFile, editResultOf } from './edits/result'
+import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
   ancestorsOf,
@@ -1120,7 +1120,7 @@ export const register: Register = (on, options) => {
     // PowerShell is not in every build's tool types, so its name is compared as a string.
     const tool: string = e.tool
     const shell = tool === 'Bash' || tool === 'PowerShell'
-    if (e.tool !== 'Edit' && e.tool !== 'Write' && e.tool !== 'NotebookEdit' && !shell) return next(e)
+    if (!EDIT_TOOL.test(tool) && !shell) return next(e)
     const command = e.tool === 'Bash' ? e.command : shell && 'command' in e && typeof e.command === 'string' ? e.command : ''
     const cwd = shell ? await cwdOf($) : ''
     const actions = gitActions(command)
@@ -1159,9 +1159,9 @@ export const register: Register = (on, options) => {
       if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
     } else {
       // An edit tool does not change the session's directory, so it is read after the call, where
-      // a failure cannot reach the call.
+      // a failure cannot reach the call. A staged edit leaves the file unchanged until review.
       const edit = editResultOf(tool, result.result)
-      if (edit)
+      if (edit && !isStaged(edit))
         void (async () => {
           const file = editedFile(edit, await cwdOf($))
           if (file) await touched($, [file], 'orange', showWrites)

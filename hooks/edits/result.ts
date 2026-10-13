@@ -2,6 +2,10 @@ import type { BuiltinToolResults } from 'claude-code'
 
 import { resolve } from '../git'
 
+// The tools that change a file's content; each one's result reads as an EditResult. A hook's
+// matcher spells this pattern out, since validate lists only a literal matcher.
+export const EDIT_TOOL = /^(Edit|Write|MultiEdit|NotebookEdit)$/
+
 // An edit tool's result; a field the tool left out stays absent.
 export type EditResult =
   | { tool: 'Write'; result: Partial<BuiltinToolResults['Write']> }
