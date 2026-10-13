@@ -182,6 +182,15 @@ export const BRANCH_ICON = ICON.branch
 const READERS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'find', 'fd', 'fdfind', 'cat', 'head', 'tail', 'bat', 'less', 'more', 'ls', 'eza', 'tree', 'wc', 'sed', 'awk', 'jq'])
 const PATTERN_FIRST = new Set(['rg', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'jq'])
 const OUTPUT_PATHS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'find', 'fd', 'fdfind'])
+// Options that take the next word as their value, beyond the ones every reader shares; the
+// same letter on another reader can be a flag (grep -n, wc -c).
+const VALUE_OPTIONS: Record<string, RegExp> = {
+  head: /^-(n|c)$/,
+  tail: /^-(n|c)$/,
+  tree: /^-(L|I|P)$/,
+  fd: /^-(d|E)$/,
+  fdfind: /^-(d|E)$/,
+}
 
 function tidy(path: string): string {
   const s = path.replace(/\/+$/, '')
@@ -240,7 +249,7 @@ export function readTargets(command: string, sessionCwd: string, stdout: string,
     for (let i = 0; i < args.length; i++) {
       const a = args[i] ?? ''
       if (a.startsWith('-')) {
-        if (/^-(e|f|g|t|T|m|A|B|C|-glob|-type|-max-count|name|iname|maxdepth|mindepth)$/.test(a)) i++
+        if (/^-(e|f|g|t|T|m|A|B|C|-glob|-type|-max-count|name|iname|maxdepth|mindepth)$/.test(a) || VALUE_OPTIONS[head]?.test(a)) i++
         continue
       }
       if (skipPattern) {

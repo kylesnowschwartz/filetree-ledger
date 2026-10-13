@@ -101,6 +101,11 @@ test('globs, writers, in-place sed and programs that are not readers give no rea
   expect(readTargets('npm test', '/r', '')).toEqual([])
 })
 
-test('a value after an option the parser does not know is read as a path', () => {
-  expect(readTargets('head -n 5 a.ts', '/r', '')).toEqual(['/r/5', '/r/a.ts'])
+test('the value of an option that takes one is not read as a path, and the same letter on another reader is a flag', () => {
+  expect(readTargets('head -n 5 a.ts', '/r', '')).toEqual(['/r/a.ts'])
+  expect(readTargets('tail -c 100 a.ts', '/r', '')).toEqual(['/r/a.ts'])
+  expect(readTargets('tree -L 2 src', '/r', '')).toEqual(['/r/src'])
+  expect(readTargets('fd -d 3 -e ts', '/r', '')).toEqual([])
+  expect(readTargets('grep -n foo a.ts', '/r', '')).toEqual(['/r/a.ts'])
+  expect(readTargets('wc -c a.ts', '/r', '')).toEqual(['/r/a.ts'])
 })
