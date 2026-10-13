@@ -180,7 +180,9 @@ export function gitActions(command: string): GitAction[] {
 export const BRANCH_ICON = ICON.branch
 
 const READERS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'find', 'fd', 'fdfind', 'cat', 'head', 'tail', 'bat', 'less', 'more', 'ls', 'eza', 'tree', 'wc', 'sed', 'awk', 'jq'])
-const PATTERN_FIRST = new Set(['rg', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'jq'])
+const PATTERN_FIRST = new Set(['rg', 'grep', 'egrep', 'fgrep', 'fd', 'fdfind', 'sed', 'awk', 'jq'])
+// fd's -e names an extension, not the pattern, so its first word stays the pattern.
+const FD = new Set(['fd', 'fdfind'])
 const OUTPUT_PATHS = new Set(['rg', 'grep', 'egrep', 'fgrep', 'find', 'fd', 'fdfind'])
 // Options that take the next word as their value, beyond the ones every reader shares; the
 // same letter on another reader can be a flag (grep -n, wc -c).
@@ -245,7 +247,7 @@ export function readTargets(command: string, sessionCwd: string, stdout: string,
     if (head === 'sed' && tokens.some(t => /^-i/.test(t))) continue
     if (OUTPUT_PATHS.has(head)) listsPaths = true
     const args = tokens.slice(1)
-    let skipPattern = PATTERN_FIRST.has(head) && !args.some(t => t === '-e' || t === '-f' || t === '--files')
+    let skipPattern = PATTERN_FIRST.has(head) && (FD.has(head) || !args.some(t => t === '-e' || t === '-f' || t === '--files'))
     for (let i = 0; i < args.length; i++) {
       const a = args[i] ?? ''
       if (a.startsWith('-')) {

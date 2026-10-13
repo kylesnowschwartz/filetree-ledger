@@ -84,8 +84,11 @@ test('the files a reader names resolve against the cwd, the home folder and any 
   expect(readTargets('cd sub && cat x', '/r', '')).toEqual(['/r/sub/x'])
 })
 
-test('a search tool skips its pattern but not a path after -e', () => {
+test('a search tool skips its pattern but not a path after grep -e; fd -e names an extension', () => {
   expect(readTargets('grep foo a.ts', '/r', '')).toEqual(['/r/a.ts'])
+  expect(readTargets('fd ts src', '/r', '')).toEqual(['/r/src'])
+  expect(readTargets('fdfind ts src', '/r', '')).toEqual(['/r/src'])
+  expect(readTargets('fd -e ts foo src', '/r', '')).toEqual(['/r/src'])
   expect(readTargets('grep -e foo a.ts', '/r', '')).toEqual(['/r/a.ts'])
 })
 
