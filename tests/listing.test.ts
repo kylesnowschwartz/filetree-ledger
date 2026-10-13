@@ -119,6 +119,25 @@ test('open at start off: no pane at start, on a cwd change or a prompt, until /f
   expect(opens.length).toBeGreaterThan(shown)
 })
 
+test('an @mention resolves against the session directory, not the tree root', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const home = '/home/k'
+  const cwd = `${home}/proj`
+  const dirs: World['dirs'] = { [home]: [['proj', 'dir'], ['src', 'dir']], [`${home}/src`]: [['a.ts', 'file']], [cwd]: [['src', 'dir']], [`${cwd}/src`]: [['a.ts', 'file']] }
+  const clock = world(on, { os: 'linux', env: { HOME: home }, cwd, top: '', dirs, status: '', numstat: '' }, ran)
+  await $.session.start({ cwd, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await $.command.run(fullscreen('..'))
+  await clock.settle()
+  await $.prompt.submit({ text: 'look at @src/a.ts', wait: false } as any)
+  await clock.settle()
+  const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string }[]).map(r => r.id)
+  expect(rows).toContain(`${cwd}/src/a.ts`)
+  expect(rows).not.toContain(`${home}/src/a.ts`)
+  await ui.unmount()
+})
+
 test('search matches relative paths, and a refresh or a click in the tree picks up files added since the index was built', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

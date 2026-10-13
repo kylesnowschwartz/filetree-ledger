@@ -1291,10 +1291,12 @@ export const register: Register = (on, options) => {
     const t = await get($)
     const context = [...(e.context ?? [])]
     if (t.selected && (await exists($, t.selected))) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${t.selected}`)
+    // A mention is relative to where the session runs, which a pinned tree root need not be.
+    const cwd = await cwdOf($)
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
       .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))
       .filter(Boolean)
-      .map(p => resolve(t.root, p, home))
+      .map(p => resolve(cwd, p, home))
       .filter(p => inside(t.root, p))
     if (mentions.length) {
       void (async () => {
