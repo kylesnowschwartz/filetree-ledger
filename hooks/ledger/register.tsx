@@ -32,15 +32,21 @@ let isSaveFailing = false
 
 async function changeLedger($: EngineInterface, fn: (l: Ledger) => Ledger): Promise<void> {
   const ledger = await update($, LEDGER, cur => fn(ledgerFrom(cur)))
-  void saveLedger($, ledger)
+  if (!isWorthSaving(ledger)) return
+  // The id is read as the ledger changes, so the save lands under the session the change belongs
+  // to even when a /clear moves the session to a new id before the save runs. The save awaits it
+  // and handles its failure; the bare catch keeps it from counting as unhandled until then.
+  const sessionId = $.session.id()
+  sessionId.catch(() => undefined)
+  void saveLedger($, ledger, sessionId)
 }
 
-// The ledger is kept in the store under the session's id, so a resume of the session finds it.
-function saveLedger($: EngineInterface, ledger: Ledger, sessionId?: string): Promise<void> {
+// The ledger is kept in the store under its session's id, so a resume of the session finds it.
+function saveLedger($: EngineInterface, ledger: Ledger, sessionId: string | Promise<string>): Promise<void> {
   if (!isWorthSaving(ledger)) return saving
   saving = saving.then(async () => {
     try {
-      await $.store.set(savedKeyOf(sessionId ?? (await $.session.id())), savedLedgerOf(ledger, await $.clock.now()))
+      await $.store.set(savedKeyOf(await sessionId), savedLedgerOf(ledger, await $.clock.now()))
       isSaveFailing = false
     } catch (err) {
       if (!isSaveFailing) $.ui.toast(`The session ledger could not be saved for a resume: ${reasonOf(err)}`)

@@ -409,3 +409,26 @@ test('a save the store refuses as over its size limit toasts once, and the edits
   expect(await pane.find({ text: '2 edits in 1 files · turn 0' })).toBeDefined()
   await pane.unmount()
 })
+
+test('a save still waiting when the session id changes lands under the id of the session it belongs to', { timeoutMs: 20_000 }, async ($, on) => {
+  const keys: string[] = []
+  const held: { clock?: { sleep: (ms: number) => Promise<void> } } = {}
+  // The first write waits, so the saves queued behind it run after the id changed.
+  on('store.set', { key: /^ledger:/ }, async (_$: any, e: any, next: any) => {
+    if (keys.length === 0) await held.clock?.sleep(100)
+    keys.push(e.key)
+    return next(e)
+  })
+  const session: Session = { isCwdDown: false }
+  const clock = world(on, builtins, [], session)
+  held.clock = clock
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  for (const id of ['e1', 'e2']) await $.tool.call({ tool: 'Edit', tool_use_id: id, file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  session.id = 'after-clear'
+  await clock.advance(100)
+  await clock.settle()
+  expect(keys.length).toBeGreaterThan(1)
+  expect(keys.filter(key => key !== 'ledger:test-session')).toEqual([])
+})
