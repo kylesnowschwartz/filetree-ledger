@@ -1,10 +1,10 @@
 import { type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
 
-import type { Ledger } from '../../types'
+import type { EditAuthor, Ledger } from '../../types'
 import { posix } from '../tree'
 import { treeBadges } from './badge'
 import { countChange } from './diff'
-import { addAgent, addEdit, addTyped, emptyLedger, ledgerFrom, startTurn, turnOf } from './model'
+import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, emptyLedger, ledgerFrom, startTurn, turnForAuthor } from './model'
 import { editedFile, editResultOf, isStaged, spawnedAgentId } from './result'
 import { ledgerView } from './view'
 
@@ -37,23 +37,25 @@ export function badgesFor(stored: unknown): Record<string, string> {
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
 async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
   if (call.deny || call.isError || !e.tool_use_id) return
-  const loop = e.agentId ?? ''
-  if (e.tool === 'Agent') await recordSpawn($, e.tool_use_id, loop, call.result)
-  else await recordEdit($, e.tool_use_id, loop, e, call.result)
+  const author = authorOf(e.agentId)
+  if (e.tool === 'Agent') await recordSpawn($, e.tool_use_id, author, call.result)
+  else await recordEdit($, e.tool_use_id, author, e, call.result)
 }
 
-async function recordSpawn($: EngineInterface, id: string, loop: string, result: unknown): Promise<void> {
+async function recordSpawn($: EngineInterface, id: string, author: EditAuthor, result: unknown): Promise<void> {
   const spawned = spawnedAgentId(result)
-  if (spawned) await changeLedger($, l => addAgent(l, spawned, { id, agentId: loop, turn: turnOf(l, loop) }))
+  if (!spawned) return
+  const spawnedIn = author.kind === 'subagent' ? { spawnedIn: author.agentId } : {}
+  await changeLedger($, l => addSpawn(l, spawned, { id, ...spawnedIn, turn: turnForAuthor(l, author) }))
 }
 
-async function recordEdit($: EngineInterface, id: string, loop: string, e: ToolCallInput, result: unknown): Promise<void> {
+async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e: ToolCallInput, result: unknown): Promise<void> {
   const edit = editResultOf(String(e.tool), result)
   if (!edit || isStaged(edit)) return
   const file = editedFile(edit, e)
   if (!file) return
-  const counts = countChange(edit)
-  await changeLedger($, l => addEdit(l, { id, turn: turnOf(l, loop), agentId: loop, tool: edit.tool, file, added: counts?.added ?? null, removed: counts?.removed ?? null }))
+  const lines = countChange(edit)
+  await changeLedger($, l => addEdit(l, { id, turn: turnForAuthor(l, author), author, tool: edit.tool, file, lines }))
 }
 
 function reasonOf(err: unknown): string {
@@ -82,7 +84,7 @@ export function registerLedger(on: On): void {
   })
 
   on('prompt.submit', { origin: { kind: /^(composer|bridge)$/ } }, async ($, e, next) => {
-    await changeLedger($, l => addTyped(l, e.text))
+    await changeLedger($, l => addPromptAwaitingTurn(l, e.text))
     return next(e)
   })
 

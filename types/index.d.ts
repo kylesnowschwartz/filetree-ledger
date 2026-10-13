@@ -64,24 +64,32 @@ export type Theme = {
   bg: string
 }
 
+export type LineCounts = { added: number; removed: number }
+
+export type EditTool = 'Edit' | 'Write' | 'MultiEdit' | 'NotebookEdit'
+
+export type EditAuthor = { kind: 'main' } | { kind: 'subagent'; agentId: string }
+
 export type LedgerEdit = {
   id: string
   turn: number
-  agentId: string
-  tool: string
+  author: EditAuthor
+  tool: EditTool
   file: string
-  added: number | null
-  removed: number | null
+  // Null when the tool's result carries no diff to count.
+  lines: LineCounts | null
 }
 
-export type AgentCall = { id: string; agentId: string; turn: number }
+// An Agent call: its tool_use_id, the agent that made it (absent for the main loop), and its turn.
+export type AgentCall = { id: string; spawnedIn?: string; turn: number }
 
 export type Ledger = {
-  turn: number
-  headlines: string[]
-  typed: string[]
+  // The headline of each turn's prompt, in turn order; the current turn is their count.
+  prompts: string[]
+  promptsAwaitingTurn: string[]
   edits: LedgerEdit[]
-  agents: Record<string, AgentCall>
+  // The Agent call that spawned each subagent, by the subagent's id.
+  spawnedBy: Record<string, AgentCall>
 }
 
 declare module 'claude-code' {

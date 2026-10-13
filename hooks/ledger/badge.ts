@@ -1,12 +1,13 @@
-import type { Ledger, LedgerEdit } from '../../types'
+import type { Ledger, LedgerEdit, LineCounts } from '../../types'
 import { type FileEdits, filesOf } from './model'
 
 const TURNS_LISTED = 3
 const AGENT_ID_CHARS = 6
+const UNCOUNTED = '±?'
 
 // U+2212 keeps the session's counts apart from git's ASCII `-N` on the same row.
-export function countsText(added: number | null, removed: number | null): string {
-  return added === null || removed === null ? '±?' : `+${added} −${removed}`
+export function countsText(lines: LineCounts | null): string {
+  return lines ? `+${lines.added} −${lines.removed}` : UNCOUNTED
 }
 
 export function turnsText(turns: number[]): string {
@@ -14,15 +15,19 @@ export function turnsText(turns: number[]): string {
   return `T${turns[0]}…T${turns[turns.length - 1]}`
 }
 
+// The counted lines, then a mark when some edits could not be counted.
+function totalsText(f: FileEdits): string {
+  if (!f.counted) return UNCOUNTED
+  return f.uncountedEdits > 0 ? `${countsText(f.counted)} ${UNCOUNTED}` : countsText(f.counted)
+}
+
 export function fileText(f: FileEdits): string {
-  const known = f.edits.some(e => e.added !== null && e.removed !== null)
-  const counts = [known ? countsText(f.added, f.removed) : '', f.unknown ? '±?' : ''].filter(Boolean).join(' ')
-  return `${counts} ${turnsText(f.turns)}`
+  return `${totalsText(f)} ${turnsText(f.turns)}`
 }
 
 export function editText(edit: LedgerEdit): string {
-  const who = edit.agentId ? `sub:${edit.agentId.slice(0, AGENT_ID_CHARS)}` : 'main'
-  return `T${edit.turn} ${who} ${edit.tool} ${countsText(edit.added, edit.removed)}`
+  const who = edit.author.kind === 'main' ? 'main' : `sub:${edit.author.agentId.slice(0, AGENT_ID_CHARS)}`
+  return `T${edit.turn} ${who} ${edit.tool} ${countsText(edit.lines)}`
 }
 
 // Keyed by absolute file path, as the tree's node ids are.

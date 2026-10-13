@@ -1,8 +1,8 @@
 import type { BuiltinToolResults } from 'claude-code'
 
+import type { LineCounts } from '../../types'
 import type { EditResult } from './result'
 
-export type LineCounts = { added: number; removed: number }
 type Hunk = BuiltinToolResults['Edit']['structuredPatch'][number]
 
 // Lines a file holds: a final newline ends the last line rather than starting another.

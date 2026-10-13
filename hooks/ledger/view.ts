@@ -1,7 +1,7 @@
 import type { Ledger, LedgerEdit } from '../../types'
 import { inside, relative } from '../tree'
 import { editText, fileText } from './badge'
-import { type FileEdits, filesOf, headlineOf, jumpTargetOf } from './model'
+import { currentTurn, type FileEdits, filesOf, headlineOf, jumpTargetOf } from './model'
 
 const HOTKEYS = '123456789abcdefghijklmnopqrstuvwxyz'
 
@@ -14,7 +14,7 @@ export function ledgerView(ledger: Ledger, cwd: string): LedgerView {
   const files = filesOf(ledger)
   if (files.length === 0) return { summary: 'No files changed in this session yet.', files: [] }
   return {
-    summary: `${ledger.edits.length} edits in ${files.length} files · turn ${ledger.turn}`,
+    summary: `${ledger.edits.length} edits in ${files.length} files · turn ${currentTurn(ledger)}`,
     files: files.map((file, at) => fileView(ledger, file, cwd, rowsAbove(files, at))),
   }
 }
@@ -43,6 +43,6 @@ function editRow(ledger: Ledger, edit: LedgerEdit, row: number): EditRow {
     text: editText(edit),
     headline: headlineOf(ledger, edit.turn),
     hotkey: HOTKEYS[row],
-    jumpTarget: jumpTargetOf(edit, ledger.agents),
+    jumpTarget: jumpTargetOf(edit, ledger.spawnedBy),
   }
 }
