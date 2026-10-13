@@ -13,6 +13,11 @@ export function emptyLedger(): Ledger {
   return { turn: 0, headlines: [], typed: [], edits: [], agents: {} }
 }
 
+// What the state store holds is whatever an earlier load of this code wrote, or nothing yet.
+export function ledgerFrom(stored: unknown): Ledger {
+  return stored && typeof stored === 'object' ? { ...emptyLedger(), ...(stored as Partial<Ledger>) } : emptyLedger()
+}
+
 // Lines a file holds: a final newline ends the last line rather than starting another.
 export function contentLines(text: string): number {
   if (!text) return 0

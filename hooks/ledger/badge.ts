@@ -1,5 +1,5 @@
 import type { Ledger, LedgerEdit } from '../../types'
-import { emptyLedger, type FileEdits, filesOf } from './model'
+import { type FileEdits, filesOf } from './model'
 
 const TURNS_LISTED = 3
 const AGENT_ID_CHARS = 6
@@ -25,6 +25,7 @@ export function editText(edit: LedgerEdit): string {
   return `T${edit.turn} ${who} ${edit.tool} ${countsText(edit.added, edit.removed)}`
 }
 
-export function treeBadges(ledger: Partial<Ledger> | undefined): Record<string, string> {
-  return Object.fromEntries(filesOf({ ...emptyLedger(), ...ledger }).map(f => [f.file, fileText(f)]))
+// Keyed by absolute file path, as the tree's node ids are.
+export function treeBadges(ledger: Ledger): Record<string, string> {
+  return Object.fromEntries(filesOf(ledger).map(f => [f.file, fileText(f)]))
 }

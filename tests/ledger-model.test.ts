@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { editText, fileText, treeBadges, turnsText } from '../hooks/ledger/badge'
-import { addTyped, contentLines, countChange, emptyLedger, filesOf, headline, jumpTargetOf, rootCallOf, startTurn, turnOf } from '../hooks/ledger/model'
+import { addTyped, contentLines, countChange, emptyLedger, filesOf, headline, jumpTargetOf, ledgerFrom, rootCallOf, startTurn, turnOf } from '../hooks/ledger/model'
 import type { AgentCall, Ledger } from '../types'
 
 const hunk = (lines: string[]) => ({ oldStart: 1, oldLines: 0, newStart: 1, newLines: 0, lines })
@@ -50,7 +50,7 @@ test('files group their edits, the file changed last leads, and each lists the t
 
 test('a tree badge shows the line counts and turns of each file, and no ledger gives no badges', () => {
   expect(treeBadges(twoTurnsOfEdits())).toEqual({ '/x': '+5 −2 T1,T2', '/y': '±? T2' })
-  expect(treeBadges(undefined)).toEqual({})
+  expect(treeBadges(ledgerFrom(undefined))).toEqual({})
 })
 
 test('a file with counted and uncounted edits shows the counted lines and a ±? for the rest', () => {

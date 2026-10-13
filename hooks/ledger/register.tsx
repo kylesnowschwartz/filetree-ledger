@@ -1,20 +1,34 @@
-import { type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
+import { type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
 
 import type { AgentCall, Ledger, LedgerEdit } from '../../types'
 import { inside, posix, relative } from '../tree'
-import { editText, fileText } from './badge'
-import { addAgent, addEdit, addTyped, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, startTurn, turnOf } from './model'
+import { editText, fileText, treeBadges } from './badge'
+import { addAgent, addEdit, addTyped, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, ledgerFrom, startTurn, turnOf } from './model'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree-ledger'
 const TITLE = 'Session edits'
 
+// Commands register in session.start, which allows one unmatched hook per module: the tree's
+// hook registers this one.
+export const LEDGER_COMMAND: CommandSpec = {
+  name: 'ledger',
+  description: 'List the files this session changed, by turn; a row jumps to the edit',
+  immediate: true,
+}
+
 async function readLedger($: EngineInterface): Promise<Ledger> {
-  return { ...emptyLedger(), ...(await $.state.get(LEDGER)).value }
+  return ledgerFrom((await $.state.get(LEDGER)).value)
 }
 
 async function changeLedger($: EngineInterface, fn: (l: Ledger) => Ledger): Promise<void> {
-  await update($, LEDGER, cur => fn({ ...emptyLedger(), ...cur }))
+  await update($, LEDGER, cur => fn(ledgerFrom(cur)))
+}
+
+// The tree's badge text for each file this session changed, by absolute path, from the value
+// the tree read under the ledger's state key.
+export function badgesFor(stored: unknown): Record<string, string> {
+  return treeBadges(ledgerFrom(stored))
 }
 
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
@@ -81,8 +95,7 @@ export function registerLedger(on: On): void {
     return result
   })
 
-  // /ledger is registered in filetree's session.start hook, the one unmatched hook that event allows.
-  on('command.run', { command: 'ledger' }, async $ => {
+  on('command.run', { command: LEDGER_COMMAND.name }, async $ => {
     await $.ui.open({ id: PANE, title: TITLE, focus: true })
     return { text: 'Session edits opened; press a row or its key to jump to the edit.' }
   })
