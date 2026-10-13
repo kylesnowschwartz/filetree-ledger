@@ -1,14 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
 import { emptyTree } from '../hooks/tree/model'
-import { paneProps, type Ran, storedEarlier, texts, world } from './world'
+import { paneProps, type Ran, STAMP, storedEarlier, texts, world } from './world'
 
 const ROOT = '/home/k/proj'
 const ghost = { id: `${ROOT}/ghost.ts`, parent: ROOT, name: 'ghost.ts', kind: 'file', hidden: false, mtime: 0, size: 0, loaded: false }
 
 async function shownAfterStart($: any, on: any, stored: unknown, key = 'tree'): Promise<string> {
   const ran: Ran = []
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: ROOT, top: '', dirs: { [ROOT]: [['a.ts', 'file']] }, status: '', numstat: '' }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: ROOT, top: '', dirs: { [ROOT]: [['.env', 'file'], ['a.ts', 'file']] }, status: '', numstat: '' }, ran)
   storedEarlier(on, key, stored)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
@@ -40,6 +40,31 @@ test('a tree stored with the flash as four separate fields reads as empty', { ti
   const shown = await shownAfterStart($, on, { ...rest, shape: 2, nodes: [ghost], flash: [], flashDim: [], flashOn: false, flashTones: {} })
   expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
   expect(shown).not.toContain('ghost.ts')
+})
+
+// A tree in the layout before the flash record, holding the person's view choices.
+const olderWith = (choices: Record<string, unknown>) => {
+  const { flash: _, ...rest } = emptyTree(ROOT)
+  return { ...rest, shape: 2, nodes: [ghost], flash: [], flashDim: [], flashOn: false, flashTones: {}, ...choices }
+}
+
+test('a tree of an older layout keeps the size column the person chose', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const shown = await shownAfterStart($, on, olderWith({ showSize: true }))
+  expect(shown).not.toContain('ghost.ts')
+  expect(shown).toContain('"text":" 1 B"')
+  expect(shown).not.toMatch(STAMP)
+})
+
+test('a tree of an older layout keeps hidden files hidden when the person hid them', { timeoutMs: 20_000 }, async ($, on) => {
+  const shown = await shownAfterStart($, on, olderWith({ showHidden: false }))
+  expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
+  expect(shown).not.toContain('.env')
+})
+
+test('view choices of the wrong type in an older layout fall back to the defaults', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const shown = await shownAfterStart($, on, olderWith({ showHidden: 'no', showSize: 'yes' }))
+  expect(shown).toContain(`"id":"${ROOT}/.env"`)
+  expect(shown).toContain('"text":" 1 B"')
 })
 
 const pushing = { id: 1, label: 'pushing', state: 'running', detail: '', at: 1_800_000_000_000, tone: 'teal', nerd: 'x', plain: 'x' }

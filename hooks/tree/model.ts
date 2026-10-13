@@ -39,10 +39,18 @@ export function emptyTree(root: string): FileTree {
   }
 }
 
-// The tree a stored value holds, with any missing key filled in; a tree of another layout reads
-// as an empty tree on its root.
-export function storedTree(value: FileTree | undefined): FileTree {
-  if (value && value.shape !== TREE_SHAPE) return emptyTree(typeof value.root === 'string' ? value.root : '')
+// The tree a stored value holds, with any missing key filled in. A tree of another layout reads
+// as an empty tree on its root that keeps the person's view choices, hidden files and the size
+// column, where they are booleans; else hidden files show and the size column is sizeDefault.
+export function storedTree(value: FileTree | undefined, sizeDefault: boolean): FileTree {
+  if (value && value.shape !== TREE_SHAPE) {
+    const fresh = emptyTree(typeof value.root === 'string' ? value.root : '')
+    return {
+      ...fresh,
+      showHidden: typeof value.showHidden === 'boolean' ? value.showHidden : fresh.showHidden,
+      showSize: typeof value.showSize === 'boolean' ? value.showSize : sizeDefault,
+    }
+  }
   return { ...emptyTree(''), ...value }
 }
 

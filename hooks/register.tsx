@@ -83,11 +83,11 @@ async function cwdOf($: EngineInterface): Promise<string> {
 }
 
 async function get($: EngineInterface): Promise<FileTree> {
-  return storedTree((await $.state.get(TREE)).value)
+  return storedTree((await $.state.get(TREE)).value, settings.sizeDefault)
 }
 
 async function put($: EngineInterface, fn: (t: FileTree) => FileTree): Promise<void> {
-  await update($, TREE, cur => fn(storedTree(cur)))
+  await update($, TREE, cur => fn(storedTree(cur, settings.sizeDefault)))
 }
 
 function patch($: EngineInterface, fn: (t: FileTree) => Partial<FileTree>) {
