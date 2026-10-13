@@ -2,6 +2,7 @@ import type { Ledger, LedgerEdit } from '../../types'
 import { emptyLedger, type FileEdits, filesOf } from './model'
 
 const TURNS_LISTED = 3
+const AGENT_ID_CHARS = 6
 
 // U+2212 keeps the session's counts apart from git's ASCII `-N` on the same row.
 export function countsText(added: number | null, removed: number | null): string {
@@ -20,11 +21,10 @@ export function fileText(f: FileEdits): string {
 }
 
 export function editText(edit: LedgerEdit): string {
-  const who = edit.agentId ? `sub:${edit.agentId.slice(0, 6)}` : 'main'
+  const who = edit.agentId ? `sub:${edit.agentId.slice(0, AGENT_ID_CHARS)}` : 'main'
   return `T${edit.turn} ${who} ${edit.tool} ${countsText(edit.added, edit.removed)}`
 }
 
-// The tree's badge per absolute file path, for the files this session changed.
 export function treeBadges(ledger: Partial<Ledger> | undefined): Record<string, string> {
   return Object.fromEntries(filesOf({ ...emptyLedger(), ...ledger }).map(f => [f.file, fileText(f)]))
 }
