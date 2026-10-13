@@ -5,7 +5,7 @@ import { countChange } from '../edits/diff'
 import { editedFile, editResultOf, isStaged } from '../edits/result'
 import { posix } from '../paths/posix'
 import { treeBadges } from './badge'
-import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, emptyLedger, ledgerFrom, startTurn, turnForAuthor } from './model'
+import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, ledgerFrom, startTurn, turnForAuthor } from './model'
 import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
@@ -105,13 +105,6 @@ export function registerLedger(on: On): void {
       await recordSpawn($, e, agentId).catch(err => $.ui.toast(`The session ledger could not record a subagent: ${reasonOf(err)}`))
     }
     return spawn
-  })
-
-  // A cleared or resumed conversation no longer draws the rows the old edits point at.
-  on('classic.SessionStart', { source: ['clear', 'resume'] }, async ($, e, next) => {
-    const result = await next(e)
-    void changeLedger($, () => emptyLedger()).catch(err => $.ui.toast(`The session ledger could not clear: ${reasonOf(err)}`))
-    return result
   })
 
   on('command.run', { command: LEDGER_COMMAND.name }, async $ => {

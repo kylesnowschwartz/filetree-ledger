@@ -122,7 +122,7 @@ test('main and subagent edits land in the ledger tab by file, with turn, author,
   await pane.unmount()
 })
 
-test('denied, failed and staged edits are not recorded, and /clear empties the ledger', { timeoutMs: 20_000 }, async ($, on) => {
+test('denied, failed and staged edits are not recorded', { timeoutMs: 20_000 }, async ($, on) => {
   const clock = world(on, e => {
     if (e.tool_use_id === 'denied') return { deny: 'no' }
     if (e.tool_use_id === 'failed') return { result: 'boom', isError: true }
@@ -135,9 +135,6 @@ test('denied, failed and staged edits are not recorded, and /clear empties the l
   await clock.settle()
   const pane = await ledgerPane($)
   expect((await pane.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['edit:kept'])
-  await $.classic.SessionStart({ source: 'clear', cwd: ROOT } as any)
-  await clock.settle()
-  expect(await pane.find({ text: /No files changed/ })).toBeDefined()
   await pane.unmount()
 })
 
