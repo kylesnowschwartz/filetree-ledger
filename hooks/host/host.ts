@@ -1,6 +1,6 @@
-// What the hooks learn about the machine and the terminal once per session start; session start runs
-// again after a reload of this code, so these need not outlive the module.
-export type Session = {
+// What the hooks learn about the machine and terminal the session runs on, at session start; session
+// start runs again after a reload of this code, so these need not outlive the module.
+export type Host = {
   // The home folder in the tree's path form, '' until session start reads it.
   home: string
   // The operating system, asked once.
@@ -11,6 +11,6 @@ export type Session = {
   pointer: boolean
 }
 
-export function createSession(): Session {
+export function createHost(): Host {
   return { home: '', platform: null, noNerd: false, pointer: true }
 }

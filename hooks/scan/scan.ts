@@ -13,7 +13,7 @@ import { readOnly, readTargets } from '../shell/reads'
 import { pruneArgs } from '../paths/prune'
 import type { createPreviewer } from '../preview/preview'
 import type { createSearcher } from '../search/search'
-import type { Session } from '../session/session'
+import type { Host } from '../host/host'
 import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
@@ -32,7 +32,7 @@ export type ScanDeps = {
   refresher: ReturnType<typeof createRefresher>
   flasher: ReturnType<typeof createFlasher>
   activityLog: ReturnType<typeof createActivityLog>
-  session: Session
+  host: Host
   sizer: ReturnType<typeof createSizer>
   searcher: ReturnType<typeof createSearcher>
   previewer: ReturnType<typeof createPreviewer>
@@ -85,7 +85,7 @@ export function createScanner(deps: ScanDeps) {
     if (rootOfDisk(root)) return []
     const test = since.mark ? ['-newer', since.mark] : ['-newermt', `@${(since.ms / 1000).toFixed(3)}`]
     try {
-      const run = await io.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...pruneArgs(root, deps.session.home, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
+      const run = await io.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...pruneArgs(root, deps.host.home, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
       return run.stdout.split('\0').filter(p => p && p !== root)
     } catch {
       return []
@@ -288,7 +288,7 @@ export function createScanner(deps: ScanDeps) {
     }
     if (shell) {
       const out: Partial<BuiltinToolResults['Bash']> = !result.isError && result.result && typeof result.result === 'object' ? (result.result as Partial<BuiltinToolResults['Bash']>) : {}
-      const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.session.home) : []
+      const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.host.home) : []
       const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
       if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
       else void (async () => {

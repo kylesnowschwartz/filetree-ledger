@@ -3,14 +3,14 @@ import type { Io } from '../io'
 import { ancestorsOf, dirname, inside, isAbsolute, join, relative, rootOfDisk } from '../paths/posix'
 import { PRUNE, pruneArgs } from '../paths/prune'
 import { git } from '../repo/repo'
-import type { Session } from '../session/session'
+import type { Host } from '../host/host'
 import type { createLister } from '../tree/listing'
 
 export const SEARCH_REVEAL_LIMIT = 60
 
 export type SearchDeps = {
   lister: ReturnType<typeof createLister>
-  session: Session
+  host: Host
 }
 
 // The search box: every file under the root, listed once per root and filtered by the query.
@@ -41,7 +41,7 @@ export function createSearcher(deps: SearchDeps) {
       if (!t.top && (await io.os()) === 'win32') return await walk(io, t.root, rootOfDisk(t.root) ? 3 : 6, 20_000)
       const run = t.top
         ? await git(io, t.root, ['ls-files', '-co', '--exclude-standard', '-z'], 10_000)
-        : await io.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...pruneArgs(t.root, deps.session.home), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
+        : await io.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...pruneArgs(t.root, deps.host.home), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
       if (t.top && run.exitCode !== 0) return null
       const paths = run.stdout.split('\0').filter(Boolean)
       if (run.isStdoutTruncated) paths.pop()
