@@ -162,11 +162,11 @@ test('the tree badges a file the session changed with its counts and turns, and 
   await typed($, 'edit a', 't1')
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
   await clock.settle()
-  const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[])
+  const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { text: string }[] }[])
   const right = (id: string) => {
     const row = rows.find(r => r.id === id)
     expect(row, `${id} is drawn`).toBeDefined()
-    return row?.right.map(s => s.t).join('') ?? ''
+    return row?.right.map(s => s.text).join('') ?? ''
   }
   expect(right(`${ROOT}/src/a.ts`)).toContain(' +2 −1 T1')
   expect(right(`${ROOT}/src/b.ts`)).not.toContain('−')
@@ -207,8 +207,8 @@ test('a relative write badges and lists the file under the session directory', {
   await typed($, 'write notes', 't1')
   await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: 'notes/rel.txt', content: 'a\nb\n' } as any)
   await clock.settle()
-  const rows = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[]
-  expect(rows.find(r => r.id === `${ROOT}/notes/rel.txt`)?.right.map(s => s.t).join('')).toContain(' +2 −0 T1')
+  const rows = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { text: string }[] }[]
+  expect(rows.find(r => r.id === `${ROOT}/notes/rel.txt`)?.right.map(s => s.text).join('')).toContain(' +2 −0 T1')
   await ui.unmount()
   const pane = await ledgerPane($)
   expect(await pane.find({ key: `file:${ROOT}/notes/rel.txt` })).toBeDefined()

@@ -138,7 +138,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
           {totals.added > 0 && <Text color={ADD_COLOR}>{` +${totals.added}`}</Text>}
           {totals.removed > 0 && <Text color={DEL_COLOR}>{` -${totals.removed}`}</Text>}
           {rootCounts.map(c => (
-            <Text color={c.c}>{c.t}</Text>
+            <Text color={c.color}>{c.text}</Text>
           ))}
           {rootCounts.length === 0 && totals.added === 0 && totals.removed === 0 && <Text color={theme.muted}> clean</Text>}
         </Box>

@@ -1,6 +1,21 @@
 import type { ClientModule, RenderElement } from 'claude-code'
 
-export type Seg = { t: string; c?: string; b?: boolean; s?: boolean; i?: boolean; sh?: string; dim?: boolean; one?: boolean; spin?: boolean; bg?: string; tab?: string }
+// One run of text in a row. shimmer names the tones palette the text shimmers in, dim picks
+// that palette's dim half, and whole shimmers the run as one colour instead of letter by letter.
+// spin follows the text with a spinner frame; tab is posted when the run is clicked.
+export type Seg = {
+  text: string
+  color?: string
+  bold?: boolean
+  strike?: boolean
+  italic?: boolean
+  shimmer?: string
+  dim?: boolean
+  whole?: boolean
+  spin?: boolean
+  background?: string
+  tab?: string
+}
 export type RowSpec = { id: string; left: Seg[]; right: Seg[] }
 export type RowsProps = {
   rows: RowSpec[]
@@ -20,7 +35,7 @@ const TREE_BUDGET = 70_000
 const MAX_ROWS = 1_500
 const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 
-function shimmer(i: number, phase: number, len: number, palette: string[]): string {
+function shimmerColor(i: number, phase: number, len: number, palette: string[]): string {
   const band = ((phase * 1.6) % (len + 8)) - 4
   const d = Math.abs(i - band)
   return palette[d < 0.8 ? 3 : d < 1.8 ? 2 : d < 2.8 ? 1 : 0] ?? palette[0] ?? '#f97316'
@@ -34,7 +49,7 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
     surface.setState(state)
   }
   let visible = props.rows.length
-  const lit = props.rows.some(r => r.left.some(s => s.sh || s.spin) || r.right.some(s => s.sh || s.spin))
+  const lit = props.rows.some(r => r.left.some(s => s.shimmer || s.spin) || r.right.some(s => s.shimmer || s.spin))
   if (lit && !state.ref.stop) {
     state.ref.stop = surface.every(TICK_MS, () => {
       const cur = surface.state
@@ -75,7 +90,7 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
     if (e.type !== 'down' || (e.button ?? 'left') !== 'left' || !row) return
     let x = 0
     for (const seg of row.left) {
-      const w = [...seg.t].length
+      const w = [...seg.text].length
       if (seg.tab && e.x >= x && e.x < x + w) {
         surface.post({ tab: seg.tab })
         return
@@ -95,31 +110,31 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
   const draw = (s: Seg) => {
     if (s.spin) {
       return (
-        <Text color={s.c} bold={s.b}>
-          {s.t + (frames[state.phase % frames.length] ?? '')}
+        <Text color={s.color} bold={s.bold}>
+          {s.text + (frames[state.phase % frames.length] ?? '')}
         </Text>
       )
     }
-    const palette = s.sh ? (s.dim ? props.tones[s.sh]?.dim : props.tones[s.sh]?.bright) : undefined
+    const palette = s.shimmer ? (s.dim ? props.tones[s.shimmer]?.dim : props.tones[s.shimmer]?.bright) : undefined
     if (!palette) {
       return (
-        <Text color={s.c} backgroundColor={s.bg} bold={s.b} strikethrough={s.s} italic={s.i}>
-          {s.t}
+        <Text color={s.color} backgroundColor={s.background} bold={s.bold} strikethrough={s.strike} italic={s.italic}>
+          {s.text}
         </Text>
       )
     }
-    if (s.one) {
+    if (s.whole) {
       return (
-        <Text color={shimmer(-1, state.phase, s.t.length, palette)}>
-          {s.t}
+        <Text color={shimmerColor(-1, state.phase, s.text.length, palette)}>
+          {s.text}
         </Text>
       )
     }
-    const chars = [...s.t]
+    const chars = [...s.text]
     return (
-      <Text bold={s.b}>
+      <Text bold={s.bold}>
         {chars.map((ch, i) => (
-          <Text color={shimmer(i, state.phase, chars.length, palette)}>{ch}</Text>
+          <Text color={shimmerColor(i, state.phase, chars.length, palette)}>{ch}</Text>
         ))}
       </Text>
     )

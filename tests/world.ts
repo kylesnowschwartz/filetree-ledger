@@ -136,7 +136,7 @@ export async function texts(ui: any): Promise<string> {
 export const STAMP = /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/
 export const NERD = /[\u{e000}-\u{f8ff}\u{f0000}-\u{fffff}]/u
 
-export const shimmer = (name: string, tone: string) => `"t":${JSON.stringify(name)},"sh":"${tone}"`
+export const shimmer = (name: string, tone: string) => `"text":${JSON.stringify(name)},"shimmer":"${tone}"`
 export const fullscreen = (args: string) => ({ command: 'filetree', args, origin: { kind: 'person' }, presentation: { isFullscreen: true, columns: 200 } }) as any
 
 // Answers the plugin's reads of one of its state keys with value until the plugin first writes

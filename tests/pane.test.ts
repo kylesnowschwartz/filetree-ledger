@@ -144,7 +144,7 @@ test('desktop: a very large open tree is cut with a note so the drawn tree stays
   expect(JSON.stringify(client.props.props).length).toBeLessThan(100_000)
   expect(rows.length).toBeLessThan(5000)
   expect(rows.at(-1).id).toBe('')
-  expect(rows.at(-1).left[0].t).toContain('more rows')
+  expect(rows.at(-1).left[0].text).toContain('more rows')
   await ui.unmount()
 })
 

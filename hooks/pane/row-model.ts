@@ -49,9 +49,9 @@ export function clean(segs: Seg[]): Seg[] {
 export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
   if (!c) return []
   const out: Seg[] = []
-  if (c.added > 0) out.push({ t: ` ?:${c.added}`, c: GIT_COLOR['?'] ?? ADD_COLOR })
-  if (c.modified > 0) out.push({ t: ` M:${c.modified}`, c: GIT_COLOR.M ?? '#e5c07b' })
-  if (c.deleted > 0) out.push({ t: ` D:${c.deleted}`, c: theme.urgent })
+  if (c.added > 0) out.push({ text: ` ?:${c.added}`, color: GIT_COLOR['?'] ?? ADD_COLOR })
+  if (c.modified > 0) out.push({ text: ` M:${c.modified}`, color: GIT_COLOR.M ?? '#e5c07b' })
+  if (c.deleted > 0) out.push({ text: ` D:${c.deleted}`, color: theme.urgent })
   return out
 }
 
@@ -86,7 +86,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id], theme) : []
   const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
-  const countsText = dirCounts.map(c => c.t).join('')
+  const countsText = dirCounts.map(c => c.text).join('')
   const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
   const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - countsText.length - session.length)
   const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
@@ -95,25 +95,25 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
   const lit = isBright || isDim
   const left: Seg[] = [
-    { t: '  '.repeat(r.depth) },
-    { t: caret, c: theme.muted },
-    lit ? { t: glyph + ' ', sh: tone, dim: isDim, one: true } : { t: glyph + ' ', c: iconColor },
-    lit ? { t: name, sh: tone, dim: isDim, b: isBright } : { t: name, c: nameColor, b: n.id === t.selected, s: status === 'D' && n.kind !== 'dir' },
+    { text: '  '.repeat(r.depth) },
+    { text: caret, color: theme.muted },
+    lit ? { text: glyph + ' ', shimmer: tone, dim: isDim, whole: true } : { text: glyph + ' ', color: iconColor },
+    lit ? { text: name, shimmer: tone, dim: isDim, bold: isBright } : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
   ]
   const right: Seg[] = []
-  if (session) right.push({ t: session, c: theme.muted })
-  if (meta) right.push({ t: ` ${meta}`, c: theme.muted })
-  if (loc && loc.added > 0) right.push({ t: ` +${loc.added}`, c: ADD_COLOR })
-  if (loc && loc.removed > 0) right.push({ t: ` -${loc.removed}`, c: DEL_COLOR })
+  if (session) right.push({ text: session, color: theme.muted })
+  if (meta) right.push({ text: ` ${meta}`, color: theme.muted })
+  if (loc && loc.added > 0) right.push({ text: ` +${loc.added}`, color: ADD_COLOR })
+  if (loc && loc.removed > 0) right.push({ text: ` -${loc.removed}`, color: DEL_COLOR })
   right.push(...dirCounts)
-  if (badge) right.push({ t: badge, c: status ? gitColor : theme.muted, b: true })
+  if (badge) right.push({ text: badge, color: status ? gitColor : theme.muted, bold: true })
   return { id: n.id, left: clean(left), right: clean(right) }
 }
 
 // The rows the pane draws: a note for an empty tree, the pinned rows and a gap row, then the window;
 // when every row is drawn, rows past the serialized budget become one note.
 export function rowModel(ctx: RowContext, rowCount: number, pinned: Row[], shown: Row[], nativeScroll: boolean): RowSpec[] {
-  const note = (text: string): RowSpec => ({ id: '', left: [{ t: text, c: ctx.theme.muted }], right: [] })
+  const note = (text: string): RowSpec => ({ id: '', left: [{ text, color: ctx.theme.muted }], right: [] })
   const specs: RowSpec[] = [
     ...(rowCount === 0 ? [note('empty')] : []),
     ...pinned.map(r => rowSpec(r, ctx)),

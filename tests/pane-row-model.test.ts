@@ -9,7 +9,7 @@ import { BRANCH_ROW, emptyTree, type Row } from '../hooks/tree/model'
 const theme = { ...DEFAULT_THEME, fg: '#ffffff' }
 const node = (id: string, kind: FileNode['kind'] = 'file', extra: Partial<FileNode> = {}): FileNode => ({ id, parent: id.slice(0, id.lastIndexOf('/')), name: id.slice(id.lastIndexOf('/') + 1), kind, hidden: false, mtime: 0, size: 0, loaded: false, ...extra })
 const row = (n: FileNode, depth = 0, open = false): Row => ({ node: n, depth, open })
-const text = (segs: { t: string }[]) => segs.map(s => s.t).join('')
+const text = (segs: { text: string }[]) => segs.map(s => s.text).join('')
 const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { edited?: Record<string, string>; unicode?: boolean; width?: number; showAge?: boolean } = {}) =>
   rowContext({ ...emptyTree('/r'), ...tree }, { theme, edited: o.edited ?? {}, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
 
@@ -22,9 +22,9 @@ test('focus: the cursor, or the last flashed file while following Claude, never 
 })
 
 test('clean drops undefined fields, and folder counts show only the kinds present', async () => {
-  expect(clean([{ t: 'a', c: undefined, b: true }])).toEqual([{ t: 'a', b: true }])
+  expect(clean([{ text: 'a', color: undefined, bold: true }])).toEqual([{ text: 'a', bold: true }])
   expect(countSegs(undefined, theme)).toEqual([])
-  expect(countSegs({ added: 2, modified: 0, deleted: 1 }, theme)).toEqual([{ t: ' ?:2', c: GIT_COLOR['?'] ?? ADD_COLOR }, { t: ' D:1', c: theme.urgent }])
+  expect(countSegs({ added: 2, modified: 0, deleted: 1 }, theme)).toEqual([{ text: ' ?:2', color: GIT_COLOR['?'] ?? ADD_COLOR }, { text: ' D:1', color: theme.urgent }])
 })
 
 test('a file row: indent, caret space, glyph, name, then its edit badge, line counts and git status', async () => {
@@ -32,12 +32,12 @@ test('a file row: indent, caret space, glyph, name, then its edit badge, line co
   const spec = rowSpec(row(node('/r/src/a.ts'), 1), ctx)
   expect(spec.id).toBe('/r/src/a.ts')
   expect(text(spec.left)).toBe('    · a.ts')
-  expect(spec.left[3]).toEqual({ t: 'a.ts', c: GIT_COLOR.M, b: false, s: false })
+  expect(spec.left[3]).toEqual({ text: 'a.ts', color: GIT_COLOR.M, bold: false, strike: false })
   expect(spec.right).toEqual([
-    { t: ' +3 -1 t2', c: theme.muted },
-    { t: ' +3', c: ADD_COLOR },
-    { t: ' -1', c: DEL_COLOR },
-    { t: ' M', c: GIT_COLOR.M, b: true },
+    { text: ' +3 -1 t2', color: theme.muted },
+    { text: ' +3', color: ADD_COLOR },
+    { text: ' -1', color: DEL_COLOR },
+    { text: ' M', color: GIT_COLOR.M, bold: true },
   ])
 })
 
@@ -47,7 +47,7 @@ test('a folder row shows its caret and counts; an ignored file is muted with the
   expect(text(dir.left)).toBe('▾ ■ src')
   expect(text(dir.right)).toBe(' ?:1 M:2')
   const ignored = rowSpec(row(node('/r/dist/x.js')), ctx)
-  expect(ignored.left[3]).toMatchObject({ c: theme.muted })
+  expect(ignored.left[3]).toMatchObject({ color: theme.muted })
   expect(text(ignored.right)).toBe(' ⊘')
 })
 
@@ -61,11 +61,11 @@ test('a file under an untracked folder reads as untracked; size mode shows sizes
 test('a flashed row shimmers in its tone; a dimmed ancestor shimmers dim; a long name is cut to the width', async () => {
   const ctx = context({ flash: { bright: ['/r/a/b.ts'], dimmed: ['/r/a'], tones: { '/r/a/b.ts': 'purple' } } }, { width: 24 })
   const lit = rowSpec(row(node('/r/a/b.ts')), ctx)
-  expect(lit.left[3]).toEqual({ t: 'b.ts', sh: 'purple', dim: false, b: true })
+  expect(lit.left[3]).toEqual({ text: 'b.ts', shimmer: 'purple', dim: false, bold: true })
   const dim = rowSpec(row(node('/r/a', 'dir')), ctx)
-  expect(dim.left[2]).toEqual({ t: '■ ', sh: 'orange', dim: true, one: true })
+  expect(dim.left[2]).toEqual({ text: '■ ', shimmer: 'orange', dim: true, whole: true })
   const long = rowSpec(row(node(`/r/${'n'.repeat(40)}.ts`)), ctx)
-  expect(long.left[3]?.t).toBe(`${'n'.repeat(15)}…`)
+  expect(long.left[3]?.text).toBe(`${'n'.repeat(15)}…`)
 })
 
 test('the row model: a note for an empty tree, pinned rows above a gap row, and a budget note when every row is drawn', async () => {
