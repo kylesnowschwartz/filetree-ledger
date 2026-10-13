@@ -3,13 +3,14 @@ import type { AgentCall, Ledger, LedgerEdit } from '../../types'
 const HOTKEYS = '123456789abcdefghijklmnopqrstuvwxyz'
 const HEADLINE_CHARS = 60
 const AGENT_NESTING_LIMIT = 16
+const TYPED_WAITING_LIMIT = 8
 
 export type LineCounts = { added: number; removed: number }
 export type FileEdits = { file: string; edits: LedgerEdit[]; added: number; removed: number; unknown: boolean; turns: number[] }
 type Hunk = { lines?: unknown }
 
 export function emptyLedger(): Ledger {
-  return { turn: 0, headlines: [], edits: [], agents: {} }
+  return { turn: 0, headlines: [], typed: [], edits: [], agents: {} }
 }
 
 // Lines a file holds: a final newline ends the last line rather than starting another.
@@ -57,32 +58,51 @@ export function addAgent(ledger: Ledger, agentId: string, call: AgentCall): Ledg
   return { ...ledger, agents: { ...ledger.agents, [agentId]: call } }
 }
 
+// A prompt the person typed, waiting for the turn that carries it. One typed mid-turn may be
+// folded into the running turn instead and never start one, so the oldest give way.
+export function addTyped(ledger: Ledger, text: string): Ledger {
+  return { ...ledger, typed: [...ledger.typed, text.trim()].slice(-TYPED_WAITING_LIMIT) }
+}
+
+// turn.start carries no origin, so a turn counts only when its text is a prompt the person typed;
+// the turns /ledger, a background task's notification or a continuation start do not.
 export function startTurn(ledger: Ledger, text: string): Ledger {
+  const at = text.trim() ? ledger.typed.indexOf(text.trim()) : -1
+  if (at < 0) return ledger
   const turn = ledger.turn + 1
   const headlines = [...ledger.headlines]
   headlines[turn - 1] = headline(text)
-  return { ...ledger, turn, headlines }
+  return { ...ledger, turn, headlines, typed: ledger.typed.slice(at + 1) }
 }
 
 export function headlineOf(ledger: Ledger, turn: number): string {
   return ledger.headlines[turn - 1] ?? ''
 }
 
-// A subagent's own tool rows are not drawn in the main transcript, so its edit lands on the
-// Agent call that spawned it; a nested subagent walks up to the call the main loop made.
-export function jumpTargetOf(edit: LedgerEdit, agents: Record<string, AgentCall>): string | undefined {
-  let target = edit.id
-  let loop = edit.agentId
+// The Agent call the main loop made that a subagent descends from, through nested agents.
+export function rootCallOf(agentId: string, agents: Record<string, AgentCall>): AgentCall | undefined {
+  let call: AgentCall | undefined
+  let loop = agentId
   for (let depth = 0; loop && depth < AGENT_NESTING_LIMIT; depth++) {
-    const call = agents[loop]
+    call = agents[loop]
     if (!call) return undefined
-    target = call.id
     loop = call.agentId
   }
-  return loop ? undefined : target
+  return loop ? undefined : call
 }
 
-// Files with the latest change first; each file's edits stay in the order they happened.
+// A subagent's own tool rows are not drawn in the main transcript, so its edit lands on the
+// Agent call that spawned it.
+export function jumpTargetOf(edit: LedgerEdit, agents: Record<string, AgentCall>): string | undefined {
+  return edit.agentId ? rootCallOf(edit.agentId, agents)?.id : edit.id
+}
+
+// A background subagent's edit can land turns after its spawn; it belongs to the turn that spawned it.
+export function turnOf(ledger: Ledger, agentId: string): number {
+  return (agentId ? rootCallOf(agentId, ledger.agents)?.turn : undefined) ?? ledger.turn
+}
+
+// The file changed last leads, so in a long session the current work holds the low hotkeys.
 export function filesOf(ledger: Ledger): FileEdits[] {
   const byFile = new Map<string, { edits: LedgerEdit[]; lastAt: number }>()
   ledger.edits.forEach((edit, at) => {

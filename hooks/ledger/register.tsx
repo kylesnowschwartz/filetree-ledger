@@ -3,7 +3,7 @@ import { type EngineInterface, type On, type ToolCallInput, type ToolCallResult,
 import type { AgentCall, Ledger, LedgerEdit } from '../../types'
 import { inside, posix, relative } from '../tree'
 import { editText, fileText } from './badge'
-import { addAgent, addEdit, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, startTurn } from './model'
+import { addAgent, addEdit, addTyped, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, startTurn, turnOf } from './model'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree-ledger'
@@ -26,7 +26,7 @@ async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResu
   const loop = e.agentId ?? ''
   if (tool === 'Agent') {
     const agentId = out.agentId
-    if (typeof agentId === 'string' && agentId) await changeLedger($, l => addAgent(l, agentId, { id, agentId: loop }))
+    if (typeof agentId === 'string' && agentId) await changeLedger($, l => addAgent(l, agentId, { id, agentId: loop, turn: turnOf(l, loop) }))
     return
   }
   // A staged edit waits for the machine owner's review and leaves the file unchanged.
@@ -36,7 +36,7 @@ async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResu
   if (!path) return
   const counts = countChange(tool, out)
   await changeLedger($, l =>
-    addEdit(l, { id, turn: l.turn, agentId: loop, tool, file: posix(path), added: counts?.added ?? null, removed: counts?.removed ?? null }),
+    addEdit(l, { id, turn: turnOf(l, loop), agentId: loop, tool, file: posix(path), added: counts?.added ?? null, removed: counts?.removed ?? null }),
   )
 }
 
@@ -59,6 +59,11 @@ export function registerLedger(on: On): void {
   on('turn.start', async ($, e, next) => {
     // Awaited so an edit early in the turn already reads the new turn number.
     await changeLedger($, l => startTurn(l, e.text))
+    return next(e)
+  })
+
+  on('prompt.submit', { origin: { kind: /^(composer|bridge)$/ } }, async ($, e, next) => {
+    await changeLedger($, l => addTyped(l, e.text))
     return next(e)
   })
 

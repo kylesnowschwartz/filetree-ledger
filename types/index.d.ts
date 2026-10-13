@@ -74,11 +74,12 @@ export type LedgerEdit = {
   removed: number | null
 }
 
-export type AgentCall = { id: string; agentId: string }
+export type AgentCall = { id: string; agentId: string; turn: number }
 
 export type Ledger = {
   turn: number
   headlines: string[]
+  typed: string[]
   edits: LedgerEdit[]
   agents: Record<string, AgentCall>
 }

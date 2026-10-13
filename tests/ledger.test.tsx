@@ -22,6 +22,7 @@ function world(on: any, answer: Answer, toasts: string[] = []) {
     return { value: undefined }
   })
   on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_$: any, e: any) => ({ text: e.text, context: e.context }))
   on('fs.read', () => {
     throw new Error('no file')
   })
@@ -61,6 +62,12 @@ const builtins: Answer = e => {
   return { result: { filePath: e.file_path, structuredPatch: [hunk([' keep', '-old', '+new', '+more'])], originalFile: 'keep\nold\n' } }
 }
 
+// A prompt typed at the composer, then the turn that carries it.
+async function typed($: Engine, text: string, turnId: string) {
+  await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as any)
+  await $.turn.start({ text, turnId })
+}
+
 function ledgerPane($: Engine) {
   return $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree-ledger', props: paneProps(80) })
 }
@@ -76,10 +83,10 @@ test('main and subagent edits land in the ledger tab by file, with turn, author,
   expect(await empty.find({ text: /No files changed/ })).toBeDefined()
   await empty.unmount()
 
-  await $.turn.start({ text: 'Create the readme\nplease', turnId: 't1' } as any)
+  await typed($, 'Create the readme\nplease', 't1')
   const written = await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: `${ROOT}/README.md`, content: 'a\nb\nc\n' } as any)
   expect(written).toMatchObject({ result: { type: 'create' } })
-  await $.turn.start({ text: 'Delegate the refactor', turnId: 't2' } as any)
+  await typed($, 'Delegate the refactor', 't2')
   await $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'refactor', prompt: 'go' } as any)
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e-sub', agentId: 'ab12cdag10123456789', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e-orphan', agentId: 'never-spawned', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
@@ -141,7 +148,7 @@ test('the tree badges a file the session changed with its counts and turns, and 
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(70) })
   await clock.settle()
-  await $.turn.start({ text: 'edit a', turnId: 't1' } as any)
+  await typed($, 'edit a', 't1')
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
   await clock.settle()
   const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[])
@@ -155,4 +162,25 @@ test('the tree badges a file the session changed with its counts and turns, and 
   expect(right(`${ROOT}/README.md`)).not.toContain('−')
   expect(right(`${ROOT}/src`)).not.toContain('T1')
   await ui.unmount()
+})
+
+test('a background agent edit landing turns later keeps its spawn turn, and only typed prompts count as turns', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, builtins)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await typed($, 'Spawn a background agent', 't1')
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'bg', prompt: 'go', run_in_background: true } as any)
+  const notice = '<task-notification><task-id>x</task-id><status>completed</status></task-notification>'
+  await $.prompt.submit({ text: notice, wait: false, origin: { kind: 'task-notification' } } as any)
+  await $.turn.start({ text: notice, turnId: 't-notice' })
+  await $.turn.start({ text: '', turnId: 't-continue' })
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-untyped', file_path: `${ROOT}/src/b.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await typed($, 'Something else', 't2')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-late', agentId: 'ab12cdag10123456789', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  const pane = await ledgerPane($)
+  expect(await pane.find({ text: '2 edits in 2 files · turn 2' })).toBeDefined()
+  expect((await pane.find({ key: 'edit:e-late' }))?.text).toBe('T1 sub:ab12cd Edit +2 −1 Spawn a background agent')
+  expect((await pane.find({ key: 'edit:e-untyped' }))?.text).toBe('T1 main Edit +2 −1 Spawn a background agent')
+  await pane.unmount()
 })

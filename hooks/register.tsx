@@ -1065,7 +1065,7 @@ export const register: Register = (on, options) => {
   registerLedger(on)
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'filetree', description: 'Show the file tree; args: [path] (no path = cwd)' })
-    await $.command.register({ name: 'ledger', description: 'List the files this session changed, by turn; a row jumps to the edit' })
+    await $.command.register({ name: 'ledger', description: 'List the files this session changed, by turn; a row jumps to the edit', immediate: true })
     const windows = (await $.env.get('OS')) === 'Windows_NT'
     useDrives(windows)
     home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
