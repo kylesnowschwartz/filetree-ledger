@@ -1,0 +1,120 @@
+import { type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
+
+import type { AgentCall, Ledger, LedgerEdit } from '../../types'
+import { inside, posix, relative } from '../tree'
+import { editText, fileText } from './badge'
+import { addAgent, addEdit, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, startTurn } from './model'
+
+const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
+const PANE = 'filetree-ledger'
+const TITLE = 'Session edits'
+
+async function readLedger($: EngineInterface): Promise<Ledger> {
+  return { ...emptyLedger(), ...(await $.state.get(LEDGER)).value }
+}
+
+async function changeLedger($: EngineInterface, fn: (l: Ledger) => Ledger): Promise<void> {
+  await update($, LEDGER, cur => fn({ ...emptyLedger(), ...cur }))
+}
+
+// Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
+async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
+  if (call.deny || call.isError || !e.tool_use_id) return
+  const out = call.result && typeof call.result === 'object' ? (call.result as Record<string, unknown>) : {}
+  const tool = String(e.tool)
+  const id = e.tool_use_id
+  const loop = e.agentId ?? ''
+  if (tool === 'Agent') {
+    const agentId = out.agentId
+    if (typeof agentId === 'string' && agentId) await changeLedger($, l => addAgent(l, agentId, { id, agentId: loop }))
+    return
+  }
+  // A staged edit waits for the machine owner's review and leaves the file unchanged.
+  if (out.staged === true) return
+  const args = e as unknown as Record<string, unknown>
+  const path = typeof args.file_path === 'string' ? args.file_path : typeof args.notebook_path === 'string' ? args.notebook_path : ''
+  if (!path) return
+  const counts = countChange(tool, out)
+  await changeLedger($, l =>
+    addEdit(l, { id, turn: l.turn, agentId: loop, tool, file: posix(path), added: counts?.added ?? null, removed: counts?.removed ?? null }),
+  )
+}
+
+// The engine scrolls the transcript only for a person's press, so this runs from onPress alone.
+function jump($: EngineInterface, edit: LedgerEdit, agents: Record<string, AgentCall>): Promise<void> {
+  const target = jumpTargetOf(edit, agents)
+  if (!target) {
+    $.ui.toast('This edit has no row in the main transcript to jump to')
+    return Promise.resolve()
+  }
+  return $.ui.scroll({ to: { requestId: target }, block: 'center' }).then(
+    r => {
+      if (r.deny) $.ui.toast(`Could not jump to the edit: ${r.deny}`)
+    },
+    err => $.ui.toast(`Could not jump to the edit: ${err instanceof Error ? err.message : String(err)}`),
+  )
+}
+
+export function registerLedger(on: On): void {
+  on('turn.start', async ($, e, next) => {
+    // Awaited so an edit early in the turn already reads the new turn number.
+    await changeLedger($, l => startTurn(l, e.text))
+    return next(e)
+  })
+
+  on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Agent)$/ }, async ($, e, next) => {
+    const call = await next(e)
+    void noteCall($, e, call).catch(() => undefined)
+    return call
+  })
+
+  // A cleared or resumed conversation no longer draws the rows the old edits point at.
+  on('classic.SessionStart', { source: ['clear', 'resume'] }, async ($, e, next) => {
+    const result = await next(e)
+    void changeLedger($, () => emptyLedger()).catch(() => undefined)
+    return result
+  })
+
+  // /ledger is registered in filetree's session.start hook, the one unmatched hook that event allows.
+  on('command.run', { command: 'ledger' }, async $ => {
+    await $.ui.open({ id: PANE, title: TITLE, focus: true })
+    return { text: 'Session edits opened; press a row or its key to jump to the edit.' }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const ledger = await readLedger($)
+    const cwd = posix(await $.session.cwd())
+    const files = filesOf(ledger)
+    if (files.length === 0) return <Text dimColor>No files changed in this session yet.</Text>
+    let index = 0
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>{`${ledger.edits.length} edits in ${files.length} files · turn ${ledger.turn}`}</Text>
+        {files.map(f => (
+          <Box flexDirection="column" marginTop={1}>
+            <Box flexDirection="row">
+              <Box flexShrink={1}>
+                <Text bold wrap="truncate-start">
+                  {f.file !== cwd && inside(cwd, f.file) ? relative(cwd, f.file) : f.file}
+                </Text>
+              </Box>
+              <Box flexGrow={1} />
+              <Text dimColor>{` ${fileText(f)}`}</Text>
+            </Box>
+            {f.edits.map(edit => {
+              const hotkey = hotkeyAt(index++)
+              const prompt = headlineOf(ledger, edit.turn)
+              return (
+                <Button key={`edit:${edit.id}`} plain {...(hotkey ? { hotkey } : {})} onPress={() => void jump($, edit, ledger.agents)}>
+                  {editText(edit)}
+                  {prompt ? <Text dimColor>{` ${prompt}`}</Text> : null}
+                </Button>
+              )
+            })}
+          </Box>
+        ))}
+      </Box>
+    )
+  })
+}
