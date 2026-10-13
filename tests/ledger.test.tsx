@@ -134,3 +134,25 @@ test('only the first 35 edits get hotkeys; the rest stay pressable', { timeoutMs
   expect(keys).toBe('123456789abcdefghijklmnopqrstuvwxyz--')
   await pane.unmount()
 })
+
+test('the tree badges a file the session changed with its counts and turns, and leaves the others alone', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, builtins)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(70) })
+  await clock.settle()
+  await $.turn.start({ text: 'edit a', turnId: 't1' } as any)
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[])
+  const right = (id: string) => {
+    const row = rows.find(r => r.id === id)
+    expect(row, `${id} is drawn`).toBeDefined()
+    return row?.right.map(s => s.t).join('') ?? ''
+  }
+  expect(right(`${ROOT}/src/a.ts`)).toContain(' +2 −1 T1')
+  expect(right(`${ROOT}/src/b.ts`)).not.toContain('−')
+  expect(right(`${ROOT}/README.md`)).not.toContain('−')
+  expect(right(`${ROOT}/src`)).not.toContain('T1')
+  await ui.unmount()
+})
