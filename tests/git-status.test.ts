@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseBranch, parseGit, parseNumstat, rollUp } from '../hooks/tree'
+import { parseBranch, parseGit, parseNumstat, rollCounts, rollUp } from '../hooks/tree'
 
 const ROOT = '/r'
 type LineCounts = Record<string, [number, number]>
@@ -89,6 +89,8 @@ test('rolling up leaves the file counts it was given unchanged', () => {
   expect(counts).toEqual({ '/r/a.ts': [1, 1] })
 })
 
-test('a tree rooted at the file system root gets no rolled-up total for the root itself', () => {
-  expect(rollUp({ '/a.ts': [1, 1] }, '/')).toEqual({ '/a.ts': [1, 1] })
+test('a tree rooted at the file system root rolls totals, counts and letters up to the root itself', () => {
+  expect(rollUp({ '/a.ts': [1, 1], '/src/b.ts': [2, 0] }, '/')).toEqual({ '/a.ts': [1, 1], '/src/b.ts': [2, 0], '/src': [2, 0], '/': [3, 1] })
+  expect(rollCounts({ '/a.ts': 'mod', '/src/b.ts': 'new' }, '/')).toEqual({ '/': [1, 1, 0], '/src': [1, 0, 0] })
+  expect(parseGit(' M a.ts\0', '/', '').git).toEqual({ '/a.ts': 'M', '/': 'M' })
 })

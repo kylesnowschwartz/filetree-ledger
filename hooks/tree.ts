@@ -194,7 +194,7 @@ export function parseGit(stdout: string, root: string, prefix: string): GitStatu
     if (!letter) continue
     git[path] = stronger(git[path], letter)
     let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
+    while (dir.length >= root.length && (dir !== '/' || root === '/')) {
       git[dir] = stronger(git[dir], letter)
       if (dir === root) break
       dir = dirname(dir)
@@ -230,7 +230,7 @@ export function rollUp(diff: Record<string, [number, number]>, root: string): Re
   const out: Record<string, [number, number]> = { ...diff }
   for (const [path, [add, del]] of Object.entries(diff)) {
     let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
+    while (dir.length >= root.length && (dir !== '/' || root === '/')) {
       const prev = out[dir] ?? [0, 0]
       out[dir] = [prev[0] + add, prev[1] + del]
       if (dir === root) break
@@ -245,7 +245,7 @@ export function rollCounts(files: Record<string, Change>, root: string): Record<
   const slot = { new: 0, mod: 1, del: 2 } as const
   for (const [path, change] of Object.entries(files)) {
     let dir = dirname(path)
-    while (dir.length >= root.length && dir !== '/') {
+    while (dir.length >= root.length && (dir !== '/' || root === '/')) {
       const cur = out[dir] ?? [0, 0, 0]
       cur[slot[change]] += 1
       out[dir] = cur
