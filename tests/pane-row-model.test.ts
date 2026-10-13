@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { FileNode } from '../types'
 import { GIT_COLOR } from '../hooks/glyphs/icons'
-import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, rowContext, rowModel, rowSpec } from '../hooks/pane/rows'
+import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
 import { DEFAULT_THEME } from '../hooks/theme/theme'
 import { BRANCH_ROW, emptyTree, type Row } from '../hooks/tree/model'
 
