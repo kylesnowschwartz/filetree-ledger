@@ -1,6 +1,6 @@
 import type { FsEntry, FsStat, ProcessRunInit, ProcessRunResult, Timer } from 'claude-code'
 
-import type { FileTree } from '../types'
+import type { Activity, FileTree } from '../types'
 
 // What a slice may do to the world: closures the hook file builds over the engine.
 export type Io = {
@@ -10,6 +10,7 @@ export type Io = {
     exists(path: string): Promise<boolean>
   }
   clock: {
+    now(): Promise<number>
     after(ms: number, fn: () => void): Timer
   }
   process: {
@@ -18,6 +19,10 @@ export type Io = {
   ui: {
     toast(text: string): void
     shortPath(path: string): string
+  }
+  activity: {
+    get(): Promise<Activity[]>
+    update(fn: (list: Activity[]) => Activity[]): Promise<void>
   }
   tree: {
     get(): Promise<FileTree>

@@ -9,6 +9,7 @@ import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './glyphs/icon
 import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
+import { createActivityLog, type Outcome } from './activity/log'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -38,14 +39,12 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const RUNNING_MAX_MS = 600_000
 const NO_REPO_DEPTH = 4
 const DOUBLE_MS = 450
 const FIND_LIMIT = 200
 const ROWS_BUDGET = 80_000
 const READ_REVEAL_LIMIT = 12
 const SEARCH_REVEAL_LIMIT = 60
-const ACTIVITY_TTL_MS = 45_000
 const ADD_COLOR = '#98c379'
 const DEL_COLOR = '#e06c75'
 const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
@@ -74,7 +73,6 @@ let queuedReads: string[] = []
 let showReads = true
 let showWrites = true
 let searchIndex: { root: string; paths: Promise<string[]> } | null = null
-let activityId = 0
 let pointer = true
 let hovered = ''
 let view = { from: 0, max: 0 }
@@ -98,6 +96,7 @@ const background = new Map<string, Background>()
 const lister = createLister()
 const refresher = createRefresher()
 const flasher = createFlasher(keepTop)
+const activityLog = createActivityLog()
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
   platform ??= (async () => {
@@ -150,7 +149,8 @@ function ioFor($: EngineInterface): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), exists: path => exists($, path) },
     process: { run: (argv, init) => $.process.run(argv, init) },
-    clock: { after: (ms, fn) => $.clock.after(ms, fn) },
+    clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
+    activity: { get: () => activities($), update: fn => setActivities($, fn) },
     ui: { toast: text => $.ui.toast(text), shortPath },
     tree: { get: () => get($), patch: fn => patch($, fn) },
   }
@@ -353,7 +353,6 @@ type Pending = { actions: GitAction[]; ids: number[]; command: string; head: str
 type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean }
 type Background = { p: Pending | null; job: Job; reads: string[] }
 type GitOperation = NonNullable<BuiltinToolResults['Bash']['gitOperation']>
-type Outcome = { state: 'done' | 'failed'; label: string; detail: string }
 
 const PROOF: Record<string, (op: GitOperation) => boolean> = {
   push: op => Boolean(op.push),
@@ -362,26 +361,6 @@ const PROOF: Record<string, (op: GitOperation) => boolean> = {
   'pr create': op => op.pr?.action === 'created',
   'pr merge': op => op.pr?.action === 'merged',
   'pr comment': op => op.pr?.action === 'commented',
-}
-
-async function startGit($: EngineInterface, actions: GitAction[]): Promise<number[]> {
-  const now = await $.clock.now()
-  const ids = actions.map(() => ++activityId)
-  await setActivities($, cur => [
-    ...cur.filter(a => a.state === 'running' || now - a.at < ACTIVITY_TTL_MS),
-    ...actions.map((a, i) => ({
-      id: ids[i] ?? 0,
-      kind: a.kind,
-      label: a.running,
-      state: 'running' as const,
-      detail: '',
-      at: now,
-      tone: a.tone,
-      nerd: a.icon.nerd,
-      plain: a.icon.plain,
-    })),
-  ])
-  return ids
 }
 
 async function headOf($: EngineInterface, cwd: string): Promise<string> {
@@ -405,18 +384,6 @@ async function outcomes($: EngineInterface, p: Pending, ok: boolean, op: GitOper
     if (!ok && chain.and && chain.size === 1) return { state: 'failed', label: `${a.verb} failed`, detail: '' }
     return { state: 'done', label: `ran ${a.kind}`, detail: '' }
   })
-}
-
-async function finishGit($: EngineInterface, p: Pending, results: Outcome[]): Promise<void> {
-  const now = await $.clock.now()
-  await setActivities($, cur =>
-    cur.map(a => {
-      const i = p.ids.indexOf(a.id)
-      const result = i < 0 ? undefined : results[i]
-      return result ? { ...a, ...result, at: now } : a
-    }),
-  )
-  $.clock.after(ACTIVITY_TTL_MS + 500, () => void setActivities($, cur => cur.filter(a => a.state === 'running' || a.at > now)))
 }
 
 function failAll(p: Pending): Outcome[] {
@@ -443,7 +410,7 @@ async function settleBackground($: EngineInterface, text: string): Promise<void>
     background.delete(id)
     const ok = status === 'completed'
     const results = task.p ? await outcomes($, task.p, ok, undefined) : []
-    if (task.p) await finishGit($, task.p, results)
+    if (task.p) await activityLog.finish(ioFor($), task.p, results)
     if (showReads) queuedReads.push(...task.reads)
     scheduleScan($, { ...task.job, actions: proven(task.p, results) })
   }
@@ -903,7 +870,7 @@ export const register: Register = (on, options) => {
     const windows = (await $.env.get('OS')) === 'Windows_NT'
     useDrives(windows)
     home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
-    activityId = Math.max(activityId, ...(await activities($)).map(a => a.id))
+    await activityLog.resumeIds(ioFor($))
     void (async () => {
       pointer = await finePointerOk($)
       try {
@@ -920,7 +887,7 @@ export const register: Register = (on, options) => {
       const t = await get($)
       if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
       if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
-      await setActivities($, cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
+      await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
       if (!t.root || t.nodes.length === 0 || (follow && t.root !== cwd)) await reset($, cwd)
       else if (!noDock) await $.ui.open({ id: PANE, title: `Files: ${t.root.split('/').pop() || t.root}` })
@@ -955,18 +922,18 @@ export const register: Register = (on, options) => {
     const since = await sinceNow($, shell && !quiet)
     const before = actions.some(a => a.verb === 'commit') ? await get($) : null
     const head = before?.top ? await headOf($, before.root) : ''
-    const pending: Pending | null = actions.length ? { actions, ids: await startGit($, actions), command, head } : null
+    const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(ioFor($), actions), command, head } : null
     let result: Awaited<ReturnType<typeof next>>
     try {
       result = await next(e)
     } catch (err) {
-      if (pending) await finishGit($, pending, failAll(pending))
+      if (pending) await activityLog.finish(ioFor($), pending, failAll(pending))
       if (since.mark) void $.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
       throw err
     }
     if (pending && result.deny) {
       const ids = pending.ids
-      void setActivities($, cur => cur.filter(a => !ids.includes(a.id)))
+      void activityLog.drop(ioFor($), ids)
     }
     if (result.deny || (result.isError && !shell)) {
       if (since.mark) void $.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
@@ -979,7 +946,7 @@ export const register: Register = (on, options) => {
       if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
       else void (async () => {
         const results = pending ? await outcomes($, pending, !result.isError, out.gitOperation) : []
-        if (pending) await finishGit($, pending, results)
+        if (pending) await activityLog.finish(ioFor($), pending, results)
         queuedReads.push(...reads)
         scheduleScan($, { ...job, actions: proven(pending, results) })
       })()
@@ -1214,7 +1181,7 @@ export const register: Register = (on, options) => {
       )
     }
     const now = await $.clock.now()
-    const live = (await activities($)).filter(a => now - a.at < (a.state === 'running' ? RUNNING_MAX_MS : ACTIVITY_TTL_MS))
+    const live = await activityLog.live(ioFor($), now)
     const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]
     const bright = new Set(t.flashOn ? t.flash : [])
     const dimmed = new Set(t.flashOn ? t.flashDim : [])
