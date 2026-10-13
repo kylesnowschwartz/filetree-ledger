@@ -21,7 +21,7 @@ import {
   dropBelow,
   stamp,
   visibleRows,
-} from './tree'
+} from './tree/model'
 import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './repo/parse'
 import { type GitAction, gitActions } from './shell/git-actions'
 import { readOnly, readTargets } from './shell/reads'

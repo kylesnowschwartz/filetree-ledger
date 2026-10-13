@@ -1,7 +1,7 @@
 import type { FileNode } from '../../types'
 import type { Io } from '../io'
 import { join } from '../paths/posix'
-import { replaceChildren, toNodes } from '../tree'
+import { replaceChildren, toNodes } from './model'
 
 export function createLister() {
   let listSeq = 0

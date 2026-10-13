@@ -1,5 +1,5 @@
-import type { FileNode, FileTree, Theme } from '../types'
-import { ancestorsOf, dirname, inside, join, relative } from './paths/posix'
+import type { FileNode, FileTree, Theme } from '../../types'
+import { ancestorsOf, dirname, inside, join, relative } from '../paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
 export type Row = { node: FileNode; depth: number; open: boolean }

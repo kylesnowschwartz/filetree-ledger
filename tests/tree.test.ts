@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { age, formatSize, replaceChildren, toNodes } from '../hooks/tree'
+import { age, formatSize, replaceChildren, toNodes } from '../hooks/tree/model'
 
 test('replacing many folders in one batch keeps unchanged nodes and drops what vanished', async () => {
   const dir = (id: string, loaded: boolean) => ({ id, parent: id.slice(0, id.lastIndexOf('/')) || '/', name: id.slice(id.lastIndexOf('/') + 1), kind: 'dir' as const, hidden: false, mtime: 0, size: 0, loaded })
