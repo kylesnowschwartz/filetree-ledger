@@ -12,10 +12,11 @@ import { createFlasher } from './flash/flash'
 import { createActivityLog } from './activity/log'
 import { createScanner } from './scan/scan'
 import { createSizer } from './sizes/sizes'
+import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
-import { createRefresher, detectRepo, git } from './repo/repo'
+import { createRefresher, detectRepo } from './repo/repo'
 import {
   age,
   BRANCH_ROW,
@@ -28,7 +29,7 @@ import {
   stamp,
   visibleRows,
 } from './tree/model'
-import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, rootOfDisk, underAny, useDrives } from './paths/posix'
+import { ancestorsOf, dirname, inside, join, posix, relative, resolve, underAny, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
@@ -39,7 +40,6 @@ const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
 const DOUBLE_MS = 450
 const ROWS_BUDGET = 80_000
-const SEARCH_REVEAL_LIMIT = 60
 const ADD_COLOR = '#98c379'
 const DEL_COLOR = '#e06c75'
 const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
@@ -61,7 +61,6 @@ let follow = true
 let followClaude = true
 let showReads = true
 let showWrites = true
-let searchIndex: { root: string; paths: Promise<string[]> } | null = null
 let pointer = true
 let hovered = ''
 let view = { from: 0, max: 0 }
@@ -81,15 +80,14 @@ const refresher = createRefresher()
 const flasher = createFlasher(keepTop)
 const activityLog = createActivityLog()
 const sizer = createSizer()
+const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
 const scanner = createScanner({
   lister,
   refresher,
   flasher,
   pruneArgs,
   sizer,
-  forgetSearch: () => {
-    searchIndex = null
-  },
+  searcher,
   shows: () => ({ reads: showReads, writes: showWrites }),
   activityLog,
   touched,
@@ -162,7 +160,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   const prev = await get($)
   flasher.stop()
   lastRoot = root
-  searchIndex = null
+  searcher.forget()
   sizer.cancel()
   await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : sizeDefault }))
   const title = `Files: ${root.split('/').pop() || root}`
@@ -222,7 +220,7 @@ async function sync($: EngineInterface, force = false): Promise<void> {
   const now = await $.clock.now()
   if (!force && now - lastSync < 2_000) return
   lastSync = now
-  searchIndex = null
+  searcher.forget()
   const t = await get($)
   if (!t.root) return
   await lister.loadDirs(ioFor($), [t.root, ...openDirs(t)])
@@ -253,7 +251,7 @@ async function touched(io: Io, paths: string[], tone: string, show: boolean): Pr
   const within = paths.map(posix).filter(p => inside(t.root, p))
   if (within.length === 0) return
   if (tone !== 'purple') {
-    searchIndex = null
+    searcher.forget()
     await sizer.stale(io, within)
     await lister.revealPaths(io, within.map(dirname))
     await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
@@ -272,78 +270,6 @@ async function reveal($: EngineInterface, paths: string[]): Promise<void> {
     const open = new Set(cur.expanded)
     for (const p of paths) for (const a of ancestorsOf(p, cur.root)) open.add(a)
     return { expanded: [...open], cursor: paths[paths.length - 1] ?? cur.cursor, scroll: null }
-  })
-}
-
-async function walk($: EngineInterface, root: string, depth: number, limit: number): Promise<string[]> {
-  const out: string[] = []
-  let level = [root]
-  for (let d = 0; d < depth && level.length && out.length < limit; d++) {
-    const next: string[] = []
-    for (const dir of level) {
-      for (const n of (await lister.list(ioFor($), dir)) ?? []) {
-        if (n.kind === 'dir') {
-          if (!PRUNE.includes(n.name)) next.push(n.id)
-        } else out.push(n.id)
-      }
-      if (out.length >= limit) break
-    }
-    level = next
-  }
-  return out
-}
-
-async function listAll($: EngineInterface, t: FileTree): Promise<string[] | null> {
-  try {
-    if (!t.top && (await osName($)) === 'win32') return await walk($, t.root, rootOfDisk(t.root) ? 3 : 6, 20_000)
-    const run = t.top
-      ? await git(ioFor($), t.root, ['ls-files', '-co', '--exclude-standard', '-z'], 10_000)
-      : await $.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...pruneArgs(t.root), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
-    if (t.top && run.exitCode !== 0) return null
-    const paths = run.stdout.split('\0').filter(Boolean)
-    if (run.isStdoutTruncated) paths.pop()
-    return paths.map(p => (isAbsolute(p) ? p : join(t.root, p)))
-  } catch {
-    return null
-  }
-}
-
-function indexPaths($: EngineInterface, t: FileTree): Promise<string[]> {
-  if (searchIndex?.root !== t.root) {
-    const index: { root: string; paths: Promise<string[]> } = {
-      root: t.root,
-      paths: listAll($, t).then(paths => {
-        if (paths === null && searchIndex === index) searchIndex = null
-        return paths ?? []
-      }),
-    }
-    searchIndex = index
-  }
-  return searchIndex.paths
-}
-
-async function search($: EngineInterface, query: string): Promise<string[]> {
-  if (!(await get($)).query.trim()) searchIndex = null
-  await patch($, () => ({ query }))
-  const q = query.trim().toLowerCase()
-  if (!q) return []
-  const t = await get($)
-  const hits = (await indexPaths($, t)).filter(p => relative(t.root, p).toLowerCase().includes(q)).slice(0, SEARCH_REVEAL_LIMIT)
-  if ((await get($)).query !== query) return []
-  await lister.revealPaths(ioFor($), hits)
-  const shown = await get($)
-  const ids = new Set(shown.nodes.map(n => n.id))
-  const stale = [...new Set(hits.filter(p => !ids.has(p)).map(dirname))].filter(d => inside(shown.root, d))
-  if (stale.length) await lister.loadDirs(ioFor($), stale)
-  return hits
-}
-
-async function jump($: EngineInterface, query: string): Promise<void> {
-  const hits = (await search($, query)).slice(0, 10)
-  await patch($, cur => {
-    const open = new Set(cur.expanded)
-    for (const p of hits) for (const a of ancestorsOf(p, cur.root)) open.add(a)
-    return { query: '', expanded: [...open], cursor: hits[0] ?? cur.cursor, scroll: null }
   })
 }
 
@@ -515,12 +441,12 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     follow = true
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
-    searchIndex = null
+    searcher.forget()
     await sizer.stale(ioFor($))
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))
-    if (t.query.trim()) await search($, t.query)
+    if (t.query.trim()) await searcher.search(ioFor($), t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'size') await patch($, cur => ({ showSize: !cur.showSize }))
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
@@ -1008,11 +934,11 @@ export const register: Register = (on, options) => {
               submitLabel="jump"
               autoFocus
               value={t.query}
-              onInput={(v: string) => void search($, v)}
-              onSubmit={(v: string) => void jump($, v)}
+              onInput={(v: string) => void searcher.search(ioFor($), v)}
+              onSubmit={(v: string) => void searcher.jump(ioFor($), v)}
             />
           </Box>
-          {t.query ? <Button key="clear" plain dimColor label={unicode ? '×' : '\u{f0156}'} onPress={() => void search($, '')} /> : null}
+          {t.query ? <Button key="clear" plain dimColor label={unicode ? '×' : '\u{f0156}'} onPress={() => void searcher.search(ioFor($), '')} /> : null}
         </Box>
         <Client
           key="rows"

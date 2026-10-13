@@ -10,6 +10,7 @@ import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
+import type { createSearcher } from '../search/search'
 import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
@@ -31,7 +32,7 @@ export type ScanDeps = {
   // The find arguments that skip heavy folders under root and the ignored paths.
   pruneArgs: (root: string, ignored?: string[]) => string[]
   sizer: ReturnType<typeof createSizer>
-  forgetSearch: () => void
+  searcher: ReturnType<typeof createSearcher>
   shows: () => { reads: boolean; writes: boolean }
   // Lists, reveals and flashes paths a tool touched.
   touched: (io: Io, paths: string[], tone: string, show: boolean) => Promise<void>
@@ -170,7 +171,7 @@ export function createScanner(deps: ScanDeps) {
     const probed = await io.tree.get()
     if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(io)
     if (writes) {
-      deps.forgetSearch()
+      deps.searcher.forget()
       await deps.sizer.stale(io)
     }
     const fresh = await io.tree.get()
