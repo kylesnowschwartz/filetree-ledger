@@ -1,0 +1,14 @@
+// Folders a find or a walk does not descend into.
+export const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
+const HOME_PRUNE = ['Library', 'AppData', '.Trash']
+
+// The home folder or a disk root, where the system folders are pruned too.
+function broad(root: string, home: string): boolean {
+  return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
+}
+
+// The find arguments that skip the pruned folders under root and the ignored paths.
+export function pruneArgs(root: string, home: string, ignored: string[] = []): string[] {
+  const names = broad(root, home) ? [...PRUNE, ...HOME_PRUNE] : PRUNE
+  return ['(', ...names.flatMap((name, i) => (i === 0 ? ['-name', name] : ['-o', '-name', name])), ...ignored.flatMap(p => ['-o', '-path', p]), ')', '-prune', '-o']
+}

@@ -1,17 +1,16 @@
 import type { FileTree } from '../../types'
 import type { Io } from '../io'
 import { ancestorsOf, dirname, inside, isAbsolute, join, relative, rootOfDisk } from '../paths/posix'
+import { PRUNE, pruneArgs } from '../paths/prune'
 import { git } from '../repo/repo'
+import type { Session } from '../session/session'
 import type { createLister } from '../tree/listing'
 
 export const SEARCH_REVEAL_LIMIT = 60
 
 export type SearchDeps = {
   lister: ReturnType<typeof createLister>
-  // The find arguments that skip heavy folders under root.
-  pruneArgs: (root: string) => string[]
-  // Folder names a walk does not descend into.
-  prune: string[]
+  session: Session
 }
 
 // The search box: every file under the root, listed once per root and filtered by the query.
@@ -27,7 +26,7 @@ export function createSearcher(deps: SearchDeps) {
       for (const dir of level) {
         for (const n of (await lister.list(io, dir)) ?? []) {
           if (n.kind === 'dir') {
-            if (!deps.prune.includes(n.name)) next.push(n.id)
+            if (!PRUNE.includes(n.name)) next.push(n.id)
           } else out.push(n.id)
         }
         if (out.length >= limit) break
@@ -42,7 +41,7 @@ export function createSearcher(deps: SearchDeps) {
       if (!t.top && (await io.os()) === 'win32') return await walk(io, t.root, rootOfDisk(t.root) ? 3 : 6, 20_000)
       const run = t.top
         ? await git(io, t.root, ['ls-files', '-co', '--exclude-standard', '-z'], 10_000)
-        : await io.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...deps.pruneArgs(t.root), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
+        : await io.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...pruneArgs(t.root, deps.session.home), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
       if (t.top && run.exitCode !== 0) return null
       const paths = run.stdout.split('\0').filter(Boolean)
       if (run.isStdoutTruncated) paths.pop()

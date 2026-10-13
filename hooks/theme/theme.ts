@@ -33,7 +33,7 @@ export function createThemeWatcher() {
   let themeMtime: number | null = null
 
   async function load(io: Pick<Io, 'env' | 'fs' | 'theme'>): Promise<void> {
-    const path = `${(await io.env.home()) ?? ''}/${THEME_FILE}`
+    const path = `${(await io.env.HOME()) ?? ''}/${THEME_FILE}`
     try {
       const stat = await io.fs.stat(path)
       if (stat.kind !== 'file') throw new Error('no theme file')

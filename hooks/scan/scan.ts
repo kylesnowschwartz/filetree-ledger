@@ -10,8 +10,10 @@ import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
+import { pruneArgs } from '../paths/prune'
 import type { createPreviewer } from '../preview/preview'
 import type { createSearcher } from '../search/search'
+import type { Session } from '../session/session'
 import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
@@ -30,13 +32,11 @@ export type ScanDeps = {
   refresher: ReturnType<typeof createRefresher>
   flasher: ReturnType<typeof createFlasher>
   activityLog: ReturnType<typeof createActivityLog>
-  // The find arguments that skip heavy folders under root and the ignored paths.
-  pruneArgs: (root: string, ignored?: string[]) => string[]
+  session: Session
   sizer: ReturnType<typeof createSizer>
   searcher: ReturnType<typeof createSearcher>
   previewer: ReturnType<typeof createPreviewer>
   shows: () => { reads: boolean; writes: boolean }
-  home: () => string
   follows: () => boolean
 }
 
@@ -85,7 +85,7 @@ export function createScanner(deps: ScanDeps) {
     if (rootOfDisk(root)) return []
     const test = since.mark ? ['-newer', since.mark] : ['-newermt', `@${(since.ms / 1000).toFixed(3)}`]
     try {
-      const run = await io.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...deps.pruneArgs(root, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
+      const run = await io.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...pruneArgs(root, deps.session.home, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
       return run.stdout.split('\0').filter(p => p && p !== root)
     } catch {
       return []
@@ -234,7 +234,7 @@ export function createScanner(deps: ScanDeps) {
     const ms = await io.clock.now()
     const os = await io.os()
     if (os !== 'darwin' || !writes) return { ms, mark: '', os }
-    const mark = `${((await io.env.tmpDir()) || '/tmp').replace(/\/+$/, '')}/filetree-${await io.session.id()}-${++markId}.mark`
+    const mark = `${((await io.env.TMPDIR()) || '/tmp').replace(/\/+$/, '')}/filetree-${await io.session.id()}-${++markId}.mark`
     try {
       await io.process.run(['touch', mark], { timeoutMs: 3_000 })
       return { ms, mark, os }
@@ -288,7 +288,7 @@ export function createScanner(deps: ScanDeps) {
     }
     if (shell) {
       const out: Partial<BuiltinToolResults['Bash']> = !result.isError && result.result && typeof result.result === 'object' ? (result.result as Partial<BuiltinToolResults['Bash']>) : {}
-      const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.home()) : []
+      const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.session.home) : []
       const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
       if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
       else void (async () => {

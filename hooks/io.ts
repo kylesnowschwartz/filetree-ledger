@@ -36,8 +36,8 @@ export type Io = {
   }
   // One closure per variable: the engine takes an environment variable name only as a literal.
   env: {
-    tmpDir(): Promise<string | undefined> // TMPDIR
-    home(): Promise<string | undefined> // HOME
+    TMPDIR(): Promise<string | undefined>
+    HOME(): Promise<string | undefined>
   }
   os(): Promise<'linux' | 'darwin' | 'win32'>
   theme: {

@@ -11,6 +11,7 @@ import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
+import { createSession } from './session/session'
 import { createViewport, keepTop } from './pane/viewport'
 import { createPaneInput, type PaneActions } from './pane/input'
 import { type PaneInput, renderPane } from './pane/view'
@@ -32,36 +33,31 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
-const HOME_PRUNE = ['Library', 'AppData', '.Trash']
 const AGE_TICK_MS = 60_000
 
 let ageTick: Timer | null = null
-let noNerd = false
 let glyphSetting = 'auto'
 let openWithSetting = ''
 let follow = true
 let followClaude = true
 let showReads = true
 let showWrites = true
-let pointer = true
 let lastSync = 0
 let noDock = false
-let home = ''
-let platform: Promise<'linux' | 'darwin' | 'win32'> | null = null
 let lastRoot = ''
 // The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
 let watchedGitDir = ''
 let sizeDefault = false
 let showAge = false
 let showHints = true
+const session = createSession()
 const lister = createLister()
 const refresher = createRefresher()
 const viewport = createViewport()
 const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, followClaude, viewport.view.from))
 const activityLog = createActivityLog()
 const sizer = createSizer()
-const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
+const searcher = createSearcher({ lister, session })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
 const opener = createOpener({ previewer, openWith: () => openWithSetting })
@@ -70,18 +66,17 @@ const scanner = createScanner({
   lister,
   refresher,
   flasher,
-  pruneArgs,
+  session,
   sizer,
   searcher,
   previewer,
   shows: () => ({ reads: showReads, writes: showWrites }),
   activityLog,
-  home: () => home,
   follows: () => follow,
 })
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
-  platform ??= (async () => {
+  session.platform ??= (async () => {
     if ((await $.env.get('OS')) === 'Windows_NT') return 'win32'
     try {
       return (await $.process.run(['uname', '-s'], { timeoutMs: 3_000 })).stdout.trim() === 'Darwin' ? 'darwin' : 'linux'
@@ -89,7 +84,7 @@ function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
       return 'linux'
     }
   })()
-  return platform
+  return session.platform
 }
 
 async function cwdOf($: EngineInterface): Promise<string> {
@@ -133,7 +128,7 @@ function ioFor($: EngineInterface): Io {
     },
     ui: { toast: text => $.ui.toast(text), copy: args => $.ui.copy(args), redraw: () => $.ui.invalidate('ui.render'), shortPath },
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
-    env: { tmpDir: () => $.env.get('TMPDIR'), home: () => $.env.get('HOME') },
+    env: { TMPDIR: () => $.env.get('TMPDIR'), HOME: () => $.env.get('HOME') },
     os: () => osName($),
     tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
@@ -154,15 +149,6 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   await refresher.refresh(ioFor($))
 }
 
-function pruneArgs(root: string, ignored: string[] = []): string[] {
-  const names = broad(root) ? [...PRUNE, ...HOME_PRUNE] : PRUNE
-  return ['(', ...names.flatMap((name, i) => (i === 0 ? ['-name', name] : ['-o', '-name', name])), ...ignored.flatMap(p => ['-o', '-path', p]), ')', '-prune', '-o']
-}
-
-function broad(root: string): boolean {
-  return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
-}
-
 async function followCwd($: EngineInterface): Promise<boolean> {
   if (!follow) return false
   const cwd = await cwdOf($)
@@ -180,7 +166,7 @@ async function gitDir($: EngineInterface, cwd: string): Promise<string> {
       const st = await $.fs.stat(dot)
       if (st.kind === 'dir') return dot
       const ref = /^gitdir:\s*(.+)$/m.exec(String(await $.fs.read(dot)))?.[1]?.trim()
-      if (ref) return resolve(dir, ref, home)
+      if (ref) return resolve(dir, ref, session.home)
     } catch {
       const up = dirname(dir)
       if (up === dir) return ''
@@ -272,7 +258,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
 }
 
 function shortPath(path: string): string {
-  return home && inside(home, path) ? `~${path.slice(home.length)}` : path
+  return session.home && inside(session.home, path) ? `~${path.slice(session.home.length)}` : path
 }
 
 export const register: Register = (on, options) => {
@@ -292,15 +278,15 @@ export const register: Register = (on, options) => {
     await $.command.register(LEDGER_COMMAND)
     const windows = (await $.env.get('OS')) === 'Windows_NT'
     useDrives(windows)
-    home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
+    session.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
     await activityLog.resumeIds(ioFor($))
     void (async () => {
-      pointer = await finePointerOk($)
+      session.pointer = await finePointerOk($)
       try {
         const remote = Boolean((await $.env.get('SSH_CONNECTION')) || (await $.env.get('SSH_TTY')))
-        noNerd = !remote && (windows || (await fontState($, 'f04eb')) !== 'ok')
+        session.noNerd = !remote && (windows || (await fontState($, 'f04eb')) !== 'ok')
       } catch {
-        noNerd = true
+        session.noNerd = true
       }
       await themeWatcher.load(ioFor($))
       themeWatcher.watch(ioFor($))
@@ -327,7 +313,7 @@ export const register: Register = (on, options) => {
     const arg = (e.args ?? '').trim()
     const cwd = await cwdOf($)
     follow = !arg
-    const root = arg ? resolve(cwd, arg, home) : cwd
+    const root = arg ? resolve(cwd, arg, session.home) : cwd
     await reset($, root, true)
     return { text: `File tree on ${shortPath(root)}${follow ? ' (follows the cwd)' : ''}.` }
   })
@@ -348,7 +334,7 @@ export const register: Register = (on, options) => {
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
-    void scanner.touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), home)), 'purple', true)
+    void scanner.touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), session.home)), 'purple', true)
     return result
   })
 
@@ -401,7 +387,7 @@ export const register: Register = (on, options) => {
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
       .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))
       .filter(Boolean)
-      .map(p => resolve(cwd, p, home))
+      .map(p => resolve(cwd, p, session.home))
       .filter(p => inside(t.root, p))
     if (mentions.length) {
       void (async () => {
@@ -433,7 +419,7 @@ export const register: Register = (on, options) => {
       const { Box: Empty } = $.ui.resolve(e)
       return <Empty />
     }
-    const unicode = glyphSetting === 'plain' || (glyphSetting === 'auto' && (noNerd || e.surface === 'desktop'))
+    const unicode = glyphSetting === 'plain' || (glyphSetting === 'auto' && (session.noNerd || e.surface === 'desktop'))
     const el = $.ui.resolve(e)
     const { Client } = el
     const t = await get($)
@@ -456,7 +442,7 @@ export const register: Register = (on, options) => {
       follow,
       showHints,
       showAge,
-      pointer,
+      pointer: session.pointer,
       shortPath,
       button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,
       rows: props => <Client key="rows" module="./rows.tsx" props={props} />,
