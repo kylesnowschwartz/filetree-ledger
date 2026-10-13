@@ -6,6 +6,7 @@ import { editedFile, editResultOf, isStaged } from '../edits/result'
 import { posix } from '../paths/posix'
 import { treeBadges } from './badge'
 import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, ledgerFrom, startTurn, turnForAuthor } from './model'
+import { isSavedKey, isWorthSaving, restoredLedger, savedKeyOf, savedLedgerOf, staleSavedKeys } from './saved'
 import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
@@ -24,8 +25,44 @@ async function readLedger($: EngineInterface): Promise<Ledger> {
   return ledgerFrom((await $.state.get(LEDGER)).value)
 }
 
+// Saves run one at a time in the order the ledger changed, so the last one holds the latest edits.
+let saving: Promise<void> = Promise.resolve()
+// Set while saves fail, so a store that keeps refusing toasts once rather than on every edit.
+let isSaveFailing = false
+
 async function changeLedger($: EngineInterface, fn: (l: Ledger) => Ledger): Promise<void> {
-  await update($, LEDGER, cur => fn(ledgerFrom(cur)))
+  const ledger = await update($, LEDGER, cur => fn(ledgerFrom(cur)))
+  void saveLedger($, ledger)
+}
+
+// The ledger is kept in the store under the session's id, so a resume of the session finds it.
+function saveLedger($: EngineInterface, ledger: Ledger, sessionId?: string): Promise<void> {
+  if (!isWorthSaving(ledger)) return saving
+  saving = saving.then(async () => {
+    try {
+      await $.store.set(savedKeyOf(sessionId ?? (await $.session.id())), savedLedgerOf(ledger, await $.clock.now()))
+      isSaveFailing = false
+    } catch (err) {
+      if (!isSaveFailing) $.ui.toast(`The session ledger could not be saved for a resume: ${reasonOf(err)}`)
+      isSaveFailing = true
+    }
+  })
+  return saving
+}
+
+// Puts the session's saved ledger in its state; resolves the key it is saved under.
+async function restoreLedger($: EngineInterface): Promise<string> {
+  const key = savedKeyOf(await $.session.id())
+  const saved = await $.store.get(key)
+  await update($, LEDGER, cur => restoredLedger(cur, saved))
+  return key
+}
+
+async function pruneSaved($: EngineInterface, ownKey: string): Promise<void> {
+  const keys = (await $.store.keys()).filter(isSavedKey)
+  const saved = await Promise.all(keys.map(async key => [key, await $.store.get(key)] as const))
+  const stale = staleSavedKeys(saved, await $.clock.now(), ownKey)
+  await Promise.all(stale.map(key => $.store.delete(key)))
 }
 
 // The tree's badge text for each file this session changed, by absolute path, from the value
@@ -105,6 +142,27 @@ export function registerLedger(on: On): void {
       await recordSpawn($, e, agentId).catch(err => $.ui.toast(`The session ledger could not record a subagent: ${reasonOf(err)}`))
     }
     return spawn
+  })
+
+  // Matched on both values, as the tree's hook is the module's one unmatched session.start; a
+  // non-interactive run resumes a session too. Awaited, so the saved ledger is back before any
+  // hook of the session can save over it.
+  on('session.start', { isInteractive: [true, false] }, async ($, e, next) => {
+    const ownKey = await restoreLedger($).catch(err => {
+      $.ui.toast(`The session ledger could not be restored: ${reasonOf(err)}`)
+      return undefined
+    })
+    if (ownKey) void pruneSaved($, ownKey).catch(err => $.ui.toast(`The session ledger could not delete old saved ledgers: ${reasonOf(err)}`))
+    return next(e)
+  })
+
+  // Every change is saved as it lands; this waits out a save still in flight, and stamps a
+  // restored ledger with the session's end so the 14 days count from it.
+  on('session.end', async ($, e, next) => {
+    await readLedger($)
+      .then(ledger => saveLedger($, ledger, e.sessionId))
+      .catch(err => $.ui.toast(`The session ledger could not be saved for a resume: ${reasonOf(err)}`))
+    return next(e)
   })
 
   on('command.run', { command: LEDGER_COMMAND.name }, async $ => {

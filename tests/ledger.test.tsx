@@ -6,19 +6,23 @@ const paneProps = (bodyColumns: number) => ({ title: 'x', isFocused: true, bodyC
 
 type Answer = (e: any) => unknown
 
-// The engine beneath the plugin: a small repo, and tool results the test chooses per call; while
-// session.isCwdDown holds, reads of the session directory go unanswered.
-function world(on: any, answer: Answer, toasts: string[] = [], session = { isCwdDown: false }) {
+type Session = { isCwdDown: boolean; id?: string }
+
+// The engine beneath the plugin: a small repo, tool results the test chooses per call, and a
+// store holding what earlier sessions saved; while session.isCwdDown holds, reads of the session
+// directory go unanswered.
+function world(on: any, answer: Answer, toasts: string[] = [], session: Session = { isCwdDown: false }, stored: Record<string, unknown> = {}) {
   mock.env(on, { HOME: '/home/k' })
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
-  mock.store(on)
+  mock.store(on, stored)
   const dirs: Record<string, [string, 'file' | 'dir'][]> = { [ROOT]: [['src', 'dir'], ['notes', 'dir'], ['README.md', 'file']], [`${ROOT}/src`]: [['a.ts', 'file'], ['b.ts', 'file']], [`${ROOT}/notes`]: [['rel.txt', 'file']] }
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('session.cwd', () => {
     if (session.isCwdDown) throw new Error('session directory unavailable')
     return { value: ROOT }
   })
-  on('session.id', () => ({ value: 'test-session' }))
+  on('session.id', () => ({ value: session.id ?? 'test-session' }))
+  on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
   on('command.register', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', (_$: any, e: any) => {
@@ -252,4 +256,156 @@ test('an edit still answers with its result when the session directory cannot be
   await clock.settle()
   expect(call).toMatchObject({ result: { type: 'create', filePath: 'notes/rel.txt' } })
   expect(toasts).toContainEqual(expect.stringMatching(/^The session ledger could not record Write: /))
+})
+
+const NOW = 1_800_000_000_000
+const DAY = 24 * 60 * 60 * 1000
+const edited = (id: string, file: string, turn = 1) => ({ id, turn, author: { kind: 'main' }, tool: 'Edit', file, lines: { added: 2, removed: 1 } })
+const earlierLedger = { prompts: ['Fix the readme'], promptsAwaitingTurn: [], edits: [edited('e-before', `${ROOT}/README.md`)], spawnedBy: {} }
+const savedEarlier = (savedAt = NOW - DAY) => ({ savedAt, ledger: earlierLedger })
+
+// Every write and delete the plugin made to its saved ledgers, in order.
+function storeLog(on: any) {
+  const sets: { key: string; value: any }[] = []
+  const deletes: string[] = []
+  on('store.set', { key: /^ledger:/ }, (_$: any, e: any, next: any) => {
+    sets.push({ key: e.key, value: e.value })
+    return next(e)
+  })
+  on('store.delete', { key: /^ledger:/ }, (_$: any, e: any, next: any) => {
+    deletes.push(e.key)
+    return next(e)
+  })
+  return { sets, deletes }
+}
+
+const ended = (sessionId = 'test-session') => ({ reason: 'prompt_input_exit', sessionId, resume: { id: sessionId } }) as any
+
+test('a session saves its ledger under its id on every edit and when it ends', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await typed($, 'Fix the readme', 't1')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: `${ROOT}/README.md`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  expect(log.sets.at(-1)).toEqual({ key: 'ledger:test-session', value: { savedAt: NOW, ledger: expect.objectContaining({ prompts: ['Fix the readme'], edits: [expect.objectContaining({ id: 'e1', turn: 1 })] }) } })
+  const saves = log.sets.length
+  await $.session.end(ended())
+  await clock.settle()
+  expect(log.sets.length).toBe(saves + 1)
+  expect(log.sets.at(-1)?.value.ledger.edits.map((e: any) => e.id)).toEqual(['e1'])
+})
+
+test('a resumed session shows the edits its earlier run saved, and its turns count on from them', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins, [], { isCwdDown: false }, { 'ledger:test-session': savedEarlier() })
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await typed($, 'Now the source', 't1')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-after', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  const pane = await ledgerPane($)
+  expect(await pane.find({ text: '2 edits in 2 files · turn 2' })).toBeDefined()
+  expect((await pane.find({ key: 'edit:e-before' }))?.text).toBe('T1 main Edit +2 −1 Fix the readme')
+  expect((await pane.find({ key: 'edit:e-after' }))?.text).toBe('T2 main Edit +2 −1 Now the source')
+  await pane.unmount()
+  expect(log.sets.at(-1)?.value.ledger.edits.map((e: any) => e.id)).toEqual(['e-before', 'e-after'])
+})
+
+test('a non-interactive run resumed from a saved ledger restores it too', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, builtins, [], { isCwdDown: false }, { 'ledger:test-session': savedEarlier() })
+  await $.session.start({ cwd: ROOT, surface: null, isInteractive: false })
+  await clock.settle()
+  const pane = await ledgerPane($)
+  expect(await pane.find({ key: 'edit:e-before' })).toBeDefined()
+  await pane.unmount()
+})
+
+test('a session with a new id finds no saved ledger and leaves the other session\'s alone', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins, [], { isCwdDown: false, id: 'forked-session' }, { 'ledger:test-session': savedEarlier() })
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const pane = await ledgerPane($)
+  expect(await pane.find({ text: /No files changed/ })).toBeDefined()
+  await pane.unmount()
+  await $.session.end(ended('forked-session'))
+  await clock.settle()
+  expect(log).toEqual({ sets: [], deletes: [] })
+})
+
+test('a ledger without edits is never saved, so it cannot overwrite one saved earlier', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins, [], { isCwdDown: false }, { 'ledger:test-session': savedEarlier() })
+  // Hooks that run before the session's start restored the ledger see it empty.
+  await typed($, 'Just a question', 't1')
+  await $.session.end(ended())
+  await clock.settle()
+  expect(log.sets).toEqual([])
+})
+
+test('a session that starts, makes no edit and ends keeps the saved ledger as it was', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins, [], { isCwdDown: false }, { 'ledger:test-session': savedEarlier() })
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.end(ended())
+  await clock.settle()
+  for (const set of log.sets) expect(set).toEqual({ key: 'ledger:test-session', value: { savedAt: NOW, ledger: earlierLedger } })
+  expect(log.deletes).toEqual([])
+})
+
+const unreadable: [string, unknown][] = [
+  ['a bare ledger an older build saved', earlierLedger],
+  ['a saved ledger whose edits are not a list', { savedAt: NOW, ledger: { ...earlierLedger, edits: 'e-before' } }],
+  ['a string', 'ledger'],
+  ['null', null],
+]
+for (const [what, value] of unreadable) {
+  test(`${what} reads as an empty ledger`, { timeoutMs: 20_000 }, async ($, on) => {
+    const toasts: string[] = []
+    const clock = world(on, builtins, toasts, { isCwdDown: false }, { 'ledger:test-session': value })
+    await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+    await clock.settle()
+    const pane = await ledgerPane($)
+    expect(await pane.find({ text: /No files changed/ })).toBeDefined()
+    await pane.unmount()
+    expect(toasts).toEqual([])
+  })
+}
+
+test('a session start deletes saved ledgers older than 14 days and keeps newer ones and its own', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins, [], { isCwdDown: false }, {
+    'ledger:test-session': savedEarlier(NOW - 30 * DAY),
+    'ledger:old': savedEarlier(NOW - 15 * DAY),
+    'ledger:recent': savedEarlier(NOW - 13 * DAY),
+    'ledger:undated': { ledger: earlierLedger },
+    'not-a-ledger': { savedAt: NOW - 100 * DAY },
+  })
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect([...log.deletes].sort()).toEqual(['ledger:old', 'ledger:undated'])
+  const pane = await ledgerPane($)
+  expect(await pane.find({ key: 'edit:e-before' })).toBeDefined()
+  await pane.unmount()
+})
+
+test('a save the store refuses as over its size limit toasts once, and the edits still answer and show', { timeoutMs: 20_000 }, async ($, on) => {
+  const toasts: string[] = []
+  on('store.set', { key: /^ledger:/ }, () => ({ deny: 'filetree: $.store.set: the value is 5242882 characters, over the 4194304 limit' }))
+  const clock = world(on, builtins, toasts)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  for (const id of ['e1', 'e2']) {
+    const call = await $.tool.call({ tool: 'Edit', tool_use_id: id, file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+    expect(call).toMatchObject({ result: { filePath: `${ROOT}/src/a.ts` } })
+  }
+  await clock.settle()
+  await $.session.end(ended())
+  await clock.settle()
+  expect(toasts).toEqual([expect.stringMatching(/^The session ledger could not be saved for a resume: .*over the 4194304 limit/)])
+  const pane = await ledgerPane($)
+  expect(await pane.find({ text: '2 edits in 1 files · turn 0' })).toBeDefined()
+  await pane.unmount()
 })
