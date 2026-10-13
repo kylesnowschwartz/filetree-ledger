@@ -14,6 +14,7 @@ import { createScanner } from './scan/scan'
 import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
+import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -21,11 +22,9 @@ import { createRefresher, detectRepo } from './repo/repo'
 import {
   age,
   BRANCH_ROW,
-  DEFAULT_THEME,
   emptyTree,
   formatSize,
   openDirs,
-  parseTheme,
   dropBelow,
   stamp,
   visibleRows,
@@ -43,15 +42,11 @@ const DOUBLE_MS = 450
 const ROWS_BUDGET = 80_000
 const ADD_COLOR = '#98c379'
 const DEL_COLOR = '#e06c75'
-const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
-const THEME_POLL_MS = 2000
 const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
 const HOME_PRUNE = ['Library', 'AppData', '.Trash']
 const AGE_TICK_MS = 60_000
 
-let themePoll: Timer | null = null
 let ageTick: Timer | null = null
-let themeMtime: number | null = null
 let lastPress = { key: '', at: 0 }
 let noNerd = false
 let glyphSetting = 'auto'
@@ -81,6 +76,7 @@ const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
 const previewer = createPreviewer()
+const themeWatcher = createThemeWatcher()
 const scanner = createScanner({
   lister,
   refresher,
@@ -146,11 +142,16 @@ function ioFor($: EngineInterface): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), read: path => $.fs.read(path), exists: path => exists($, path) },
     process: { run: (argv, init) => $.process.run(argv, init) },
-    clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
+    clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn), every: (ms, fn) => $.clock.every(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
+    theme: {
+      set: async theme => {
+        await $.state.set(THEME, theme)
+      },
+    },
     ui: { toast: text => $.ui.toast(text), shortPath },
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
-    env: { tmpDir: () => $.env.get('TMPDIR') },
+    env: { tmpDir: () => $.env.get('TMPDIR'), home: () => $.env.get('HOME') },
     os: () => osName($),
     tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
@@ -322,21 +323,6 @@ async function openNode($: EngineInterface, n: FileNode): Promise<void> {
   } else await openFile($, n.id)
 }
 
-async function loadTheme($: EngineInterface): Promise<void> {
-  const path = `${(await $.env.get('HOME')) ?? ''}/${THEME_FILE}`
-  try {
-    const stat = await $.fs.stat(path)
-    if (stat.kind !== 'file') throw new Error('no theme file')
-    if (stat.mtimeMs === themeMtime) return
-    await $.state.set(THEME, parseTheme(String(await $.fs.read(path))))
-    themeMtime = stat.mtimeMs
-  } catch {
-    if (themeMtime === 0) return
-    await $.state.set(THEME, DEFAULT_THEME)
-    themeMtime = 0
-  }
-}
-
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
   const t = await get($)
   if (id === 'up') {
@@ -390,9 +376,8 @@ export const register: Register = (on, options) => {
       } catch {
         noNerd = true
       }
-      await loadTheme($)
-      themePoll?.cancel()
-      themePoll = themeMtime ? $.clock.every(THEME_POLL_MS, () => void loadTheme($)) : null
+      await themeWatcher.load(ioFor($))
+      themeWatcher.watch(ioFor($))
       ageTick?.cancel()
       ageTick = showAge ? $.clock.every(AGE_TICK_MS, () => $.ui.invalidate('ui.render')) : null
       const t = await get($)
@@ -508,7 +493,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     if (e.source === 'clear' || e.source === 'resume' || e.source === 'fork') {
       void (async () => {
-        await loadTheme($)
+        await themeWatcher.load(ioFor($))
         const root = follow || !lastRoot ? await cwdOf($) : lastRoot
         const t = await get($)
         if (t.root !== root || t.nodes.length === 0) await reset($, root)
