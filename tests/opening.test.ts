@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { LINUX_LAUNCH } from '../hooks/open'
+import { LINUX_LAUNCH } from '../hooks/open/commands'
 import { paneProps, type Ran, world } from './world'
 
 test('opener failures show a toast instead of failing silently', { timeoutMs: 20_000 }, async ($, on) => {

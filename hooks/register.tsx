@@ -1,5 +1,4 @@
 import { type EngineInterface, type Register, type Timer, update } from 'claude-code'
-import { LINUX_LAUNCH, openCommand, openWithCommand } from './open'
 import type { ButtonProps } from './button'
 
 import type { Activity, FileNode, FileTree, Theme } from '../types'
@@ -15,6 +14,7 @@ import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
+import { createOpener } from './open/open'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -77,6 +77,7 @@ const sizer = createSizer()
 const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
+const opener = createOpener({ previewer, openWith: () => openWithSetting })
 const scanner = createScanner({
   lister,
   refresher,
@@ -274,28 +275,6 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
   }
 }
 
-async function openFile($: EngineInterface, path: string, external = false): Promise<void> {
-  if (!external && openWithSetting.trim() === 'preview') return previewer.show(ioFor($), path)
-  const os = await osName($)
-  const native = (p: string) => (os === 'win32' ? p.replace(/\//g, '\\') : p)
-  const custom = external ? null : openWithCommand(openWithSetting, native(path), native(dirname(path)))
-  const { argv, init } = custom ? { argv: os === 'linux' ? ['sh', '-c', LINUX_LAUNCH, 'sh', ...custom] : custom, init: { timeoutMs: 10_000 } } : openCommand(os, path)
-  try {
-    const run = await $.process.run(argv, init)
-    if (run.exitCode !== 0) $.ui.toast(`could not open ${path} with ${custom?.[0] ?? argv[0]}: ${run.stderr.trim().split('\n')[0] || `exit ${run.exitCode}`}`)
-  } catch {
-    $.ui.toast(`could not open ${path} with ${custom?.[0] ?? argv[0]}`)
-  }
-}
-
-async function quickLook($: EngineInterface, path: string): Promise<void> {
-  try {
-    await $.process.run(['sh', '-c', '(nohup qlmanage -p "$1" >/dev/null 2>&1 &); sleep 0.4; osascript -e \'tell application "System Events" to set frontmost of first process whose name is "qlmanage" to true\' >/dev/null 2>&1 || true', 'sh', path], { timeoutMs: 10_000 })
-  } catch {
-    $.ui.toast(`could not preview ${path} with Quick Look`)
-  }
-}
-
 async function toggle($: EngineInterface, n: FileNode): Promise<void> {
   if (n.kind === 'dir' && !(await get($)).expanded.includes(n.id)) await lister.loadDirs(ioFor($), [n.id])
   await patch($, t => {
@@ -320,7 +299,7 @@ async function openNode($: EngineInterface, n: FileNode): Promise<void> {
   if (n.kind === 'dir') {
     follow = false
     await reset($, n.id)
-  } else await openFile($, n.id)
+  } else await opener.openFile(ioFor($), n.id)
 }
 
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
@@ -342,7 +321,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
   else if (id === 'size') await patch($, cur => ({ showSize: !cur.showSize }))
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
-  else if (id === 'external' && t.preview) await openFile($, t.preview, true)
+  else if (id === 'external' && t.preview) await opener.openFile(ioFor($), t.preview, true)
 }
 
 function shortPath(path: string): string {
@@ -485,7 +464,7 @@ export const register: Register = (on, options) => {
       if (cur.kind === 'dir' && t.expanded.includes(cur.id)) await toggle($, cur)
       else if (cur.parent !== t.root) await patch($, () => ({ cursor: cur.parent }))
     } else if (cur && data.key === 'return') await (cur.kind !== 'dir' ? openNode($, cur) : toggle($, cur))
-    else if (cur && (data.key === ' ' || data.key === 'space')) await (cur.kind !== 'dir' && (await osName($)) === 'darwin' ? quickLook($, cur.id) : toggle($, cur))
+    else if (cur && (data.key === ' ' || data.key === 'space')) await (cur.kind !== 'dir' && (await osName($)) === 'darwin' ? opener.quickLook(ioFor($), cur.id) : toggle($, cur))
     return {}
   })
 
