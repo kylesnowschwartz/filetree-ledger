@@ -148,6 +148,22 @@ test('desktop: a very large open tree is cut with a note so the drawn tree stays
   await ui.unmount()
 })
 
+test('desktop: the note under a cut tree counts every tree row it leaves out, whichever budget cuts', { timeoutMs: 30_000 }, async ($, on) => {
+  const root = '/Users/kyle/Code/my-projects/filetree-ledger/hooks/pane'
+  const names = Array.from({ length: 600 }, (_, i) => [`component-${String(i).padStart(3, '0')}.tsx`, 'file'] as [string, 'file'])
+  const clock = world(on, { os: 'darwin', env: { HOME: '/Users/kyle' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const drawn = (await ui.drawn({ in: 'rows' })) as any
+  const rowsDrawn = drawn.children.filter((c: any) => c.type === 'Box').length
+  expect(rowsDrawn).toBeGreaterThan(0)
+  expect(rowsDrawn).toBeLessThan(600)
+  expect(drawn.children.at(-1).children).toEqual([`  … ${600 - rowsDrawn} more rows, collapse folders or use search`])
+  await ui.unmount()
+})
+
 async function scrolledTree($: any, on: any) {
   const root = '/home/k/big'
   const files = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])

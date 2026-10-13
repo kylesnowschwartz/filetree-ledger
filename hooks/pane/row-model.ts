@@ -123,7 +123,7 @@ export function rowModel(ctx: RowContext, rowCount: number, pinned: Row[], shown
   if (nativeScroll) {
     let size = 0
     const cut = specs.findIndex(r => (size += JSON.stringify(r).length + 1) > ROWS_BUDGET)
-    if (cut >= 0) specs.splice(cut, specs.length - cut, note(`  … ${specs.length - cut} more rows, collapse folders or use search`))
+    if (cut >= 0) specs.splice(cut, specs.length - cut, { ...note(`  … ${specs.length - cut} more rows, collapse folders or use search`), standsFor: specs.length - cut })
   }
   return specs
 }

@@ -16,7 +16,8 @@ export type Seg = {
   background?: string
   tab?: string
 }
-export type RowSpec = { id: string; left: Seg[]; right: Seg[] }
+// A row; a note row has no id, and standsFor counts the tree rows a note in place of a cut stands for.
+export type RowSpec = { id: string; left: Seg[]; right: Seg[]; standsFor?: number }
 export type RowsProps = {
   rows: RowSpec[]
   active: string
@@ -168,7 +169,8 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
     } catch {}
     if (size + cost > TREE_BUDGET || drawn.length >= MAX_ROWS) {
       visible = i
-      drawn.push(<Text dimColor>{`  … ${props.rows.length - i} more rows, collapse folders or use search`}</Text>)
+      const left = props.rows.slice(i).reduce((n, r) => n + (r.id ? 1 : (r.standsFor ?? 0)), 0)
+      drawn.push(<Text dimColor>{`  … ${left} more rows, collapse folders or use search`}</Text>)
       break
     }
     size += cost
