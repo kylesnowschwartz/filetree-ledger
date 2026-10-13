@@ -1,6 +1,5 @@
 import type { AgentCall, Ledger, LedgerEdit } from '../../types'
 
-const HOTKEYS = '123456789abcdefghijklmnopqrstuvwxyz'
 const HEADLINE_CHARS = 60
 const AGENT_NESTING_LIMIT = 16
 const TYPED_WAITING_LIMIT = 8
@@ -126,8 +125,4 @@ export function filesOf(ledger: Ledger): FileEdits[] {
       unknown: edits.some(e => e.added === null || e.removed === null),
       turns: [...new Set(edits.map(e => e.turn))].sort((a, b) => a - b),
     }))
-}
-
-export function hotkeyAt(index: number): string | undefined {
-  return HOTKEYS[index]
 }

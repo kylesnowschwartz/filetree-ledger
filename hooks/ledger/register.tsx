@@ -1,9 +1,10 @@
 import { type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
 
-import type { AgentCall, Ledger, LedgerEdit } from '../../types'
-import { inside, posix, relative } from '../tree'
-import { editText, fileText, treeBadges } from './badge'
-import { addAgent, addEdit, addTyped, countChange, emptyLedger, filesOf, headlineOf, hotkeyAt, jumpTargetOf, ledgerFrom, startTurn, turnOf } from './model'
+import type { Ledger } from '../../types'
+import { posix } from '../tree'
+import { treeBadges } from './badge'
+import { addAgent, addEdit, addTyped, countChange, emptyLedger, ledgerFrom, startTurn, turnOf } from './model'
+import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree-ledger'
@@ -56,8 +57,7 @@ async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResu
 }
 
 // The engine scrolls the transcript only for a person's press, so this runs from onPress alone.
-function jump($: EngineInterface, edit: LedgerEdit, agents: Record<string, AgentCall>): Promise<void> {
-  const target = jumpTargetOf(edit, agents)
+function jump($: EngineInterface, target: string | undefined): Promise<void> {
   if (!target) {
     $.ui.toast('This edit has no row in the main transcript to jump to')
     return Promise.resolve()
@@ -102,35 +102,27 @@ export function registerLedger(on: On): void {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e)
-    const ledger = await readLedger($)
-    const cwd = posix(await $.session.cwd())
-    const files = filesOf(ledger)
-    if (files.length === 0) return <Text dimColor>No files changed in this session yet.</Text>
-    let index = 0
+    const view = ledgerView(await readLedger($), posix(await $.session.cwd()))
     return (
       <Box flexDirection="column">
-        <Text dimColor>{`${ledger.edits.length} edits in ${files.length} files · turn ${ledger.turn}`}</Text>
-        {files.map(f => (
-          <Box flexDirection="column" marginTop={1}>
+        <Text dimColor>{view.summary}</Text>
+        {view.files.map(file => (
+          <Box key={file.key} flexDirection="column" marginTop={1}>
             <Box flexDirection="row">
               <Box flexShrink={1}>
                 <Text bold wrap="truncate-start">
-                  {f.file !== cwd && inside(cwd, f.file) ? relative(cwd, f.file) : f.file}
+                  {file.label}
                 </Text>
               </Box>
               <Box flexGrow={1} />
-              <Text dimColor>{` ${fileText(f)}`}</Text>
+              <Text dimColor>{` ${file.totals}`}</Text>
             </Box>
-            {f.edits.map(edit => {
-              const hotkey = hotkeyAt(index++)
-              const prompt = headlineOf(ledger, edit.turn)
-              return (
-                <Button key={`edit:${edit.id}`} plain {...(hotkey ? { hotkey } : {})} onPress={() => void jump($, edit, ledger.agents)}>
-                  {editText(edit)}
-                  {prompt ? <Text dimColor>{` ${prompt}`}</Text> : null}
-                </Button>
-              )
-            })}
+            {file.edits.map(row => (
+              <Button key={row.key} plain {...(row.hotkey ? { hotkey: row.hotkey } : {})} onPress={() => void jump($, row.jumpTarget)}>
+                {row.text}
+                {row.headline ? <Text dimColor>{` ${row.headline}`}</Text> : null}
+              </Button>
+            ))}
           </Box>
         ))}
       </Box>
