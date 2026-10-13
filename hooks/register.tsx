@@ -9,6 +9,8 @@ import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './glyphs/icon
 import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
+import type { Io } from './io'
+import { createLister } from './tree/listing'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
@@ -17,9 +19,7 @@ import {
   formatSize,
   parseTheme,
   dropBelow,
-  replaceChildren,
   stamp,
-  toNodes,
   visibleRows,
 } from './tree'
 import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './repo/parse'
@@ -88,7 +88,6 @@ let home = ''
 let platform: Promise<'linux' | 'darwin' | 'win32'> | null = null
 let dirty: { root: string; files: Record<string, Change> } = { root: '', files: {} }
 let markId = 0
-let listSeq = 0
 let lastRoot = ''
 // The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
 let watchedGitDir = ''
@@ -99,9 +98,8 @@ let sizeEpoch = 0
 let sizeActive = 0
 let sizeQueue: string[] = []
 const sizing = new Set<string>()
-const listLatest = new Map<string, number>()
-const unreadable = new Set<string>()
 const background = new Map<string, Background>()
+const lister = createLister()
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
   platform ??= (async () => {
@@ -150,47 +148,12 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
   await update($, ACTIVITY, cur => fn(cur ?? []).slice(-6))
 }
 
-async function list($: EngineInterface, dir: string): Promise<FileNode[] | null> {
-  try {
-    const entries = await $.fs.list(dir)
-    const resolved = await Promise.all(
-      entries.map(async e => {
-        if (!e.isLink) return { name: e.name, kind: e.kind, mtimeMs: e.mtimeMs, size: e.size, isLink: false }
-        try {
-          const target = await $.fs.stat(join(dir, e.name))
-          return target.kind === 'dir'
-            ? { name: e.name, kind: 'dir' as const, mtimeMs: target.mtimeMs, size: 0, isLink: false }
-            : { name: e.name, kind: 'file' as const, mtimeMs: target.mtimeMs, size: target.size, isLink: true }
-        } catch {
-          return { name: e.name, kind: 'other' as const, mtimeMs: 0, size: 0, isLink: true }
-        }
-      }),
-    )
-    unreadable.delete(dir)
-    return toNodes(dir, resolved)
-  } catch (err) {
-    if (!(await exists($, dir))) return []
-    if (!unreadable.has(dir)) {
-      unreadable.add(dir)
-      $.ui.toast(`could not list ${shortPath(dir)}: ${err instanceof Error ? err.message : String(err)}`)
-    }
-    return null
+function ioFor($: EngineInterface): Io {
+  return {
+    fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), exists: path => exists($, path) },
+    ui: { toast: text => $.ui.toast(text), shortPath },
+    tree: { get: () => get($), patch: fn => patch($, fn) },
   }
-}
-
-async function loadDirs($: EngineInterface, dirs: string[]): Promise<Map<string, FileNode[]>> {
-  const root = (await get($)).root
-  const seq = ++listSeq
-  for (const dir of dirs) listLatest.set(dir, seq)
-  const results = await Promise.all(dirs.map(async dir => [dir, await list($, dir)] as const))
-  const listed = new Map<string, FileNode[]>()
-  for (const [dir, kids] of results) {
-    if (listLatest.get(dir) !== seq) continue
-    listLatest.delete(dir)
-    if (kids) listed.set(dir, kids)
-  }
-  await patch($, t => (t.root === root ? { nodes: replaceChildren(t.nodes, listed) } : {}))
-  return listed
 }
 
 async function git($: EngineInterface, cwd: string, args: string[], timeoutMs = 20_000) {
@@ -276,7 +239,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
   else if (!noDock) await $.ui.open({ id: PANE, title })
-  await loadDirs($, [root])
+  await lister.loadDirs(ioFor($), [root])
   await detectRepo($)
   await refreshGit($)
 }
@@ -298,7 +261,7 @@ async function revealPaths($: EngineInterface, paths: string[]): Promise<void> {
     }
     if (need.size === 0) return
     for (const dir of need) tried.add(dir)
-    await loadDirs($, [...need])
+    await lister.loadDirs(ioFor($), [...need])
   }
 }
 
@@ -643,7 +606,7 @@ async function sync($: EngineInterface, force = false): Promise<void> {
   searchIndex = null
   const t = await get($)
   if (!t.root) return
-  await loadDirs($, [t.root, ...openDirs(t)])
+  await lister.loadDirs(ioFor($), [t.root, ...openDirs(t)])
   if (t.top) await refreshGit($)
 }
 
@@ -693,7 +656,7 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
     await revealPaths($, hits)
     const loaded = await get($)
     const dirs = [...new Set([loaded.root, ...openDirs(loaded), ...hits.map(dirname), ...found.gone.map(dirname)])].filter(d => inside(loaded.root, d))
-    const listed = await loadDirs($, dirs)
+    const listed = await lister.loadDirs(ioFor($), dirs)
     if (!fresh.top && since.os === 'win32')
       for (const kids of listed.values()) for (const n of kids) if (n.mtime > since.ms && hits.length < FIND_LIMIT) hits.push(n.id)
     await patch($, cur => {
@@ -765,7 +728,7 @@ async function touched($: EngineInterface, paths: string[], tone: string, show: 
     searchIndex = null
     await staleSizes($, within)
     await revealPaths($, within.map(dirname))
-    await loadDirs($, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
+    await lister.loadDirs(ioFor($), [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
     await refreshGit($)
   } else await revealPaths($, within)
   if (!show) return
@@ -790,7 +753,7 @@ async function walk($: EngineInterface, root: string, depth: number, limit: numb
   for (let d = 0; d < depth && level.length && out.length < limit; d++) {
     const next: string[] = []
     for (const dir of level) {
-      for (const n of (await list($, dir)) ?? []) {
+      for (const n of (await lister.list(ioFor($), dir)) ?? []) {
         if (n.kind === 'dir') {
           if (!PRUNE.includes(n.name)) next.push(n.id)
         } else out.push(n.id)
@@ -843,7 +806,7 @@ async function search($: EngineInterface, query: string): Promise<string[]> {
   const shown = await get($)
   const ids = new Set(shown.nodes.map(n => n.id))
   const stale = [...new Set(hits.filter(p => !ids.has(p)).map(dirname))].filter(d => inside(shown.root, d))
-  if (stale.length) await loadDirs($, stale)
+  if (stale.length) await lister.loadDirs(ioFor($), stale)
   return hits
 }
 
@@ -974,7 +937,7 @@ async function quickLook($: EngineInterface, path: string): Promise<void> {
 }
 
 async function toggle($: EngineInterface, n: FileNode): Promise<void> {
-  if (n.kind === 'dir' && !(await get($)).expanded.includes(n.id)) await loadDirs($, [n.id])
+  if (n.kind === 'dir' && !(await get($)).expanded.includes(n.id)) await lister.loadDirs(ioFor($), [n.id])
   await patch($, t => {
     const open = new Set(t.expanded)
     if (n.kind === 'dir') open.has(n.id) ? open.delete(n.id) : open.add(n.id)
@@ -1026,7 +989,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
   } else if (id === 'refresh') {
     searchIndex = null
     await staleSizes($)
-    await loadDirs($, [t.root, ...t.expanded])
+    await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo($)
     await refreshGit($)
     if (t.query.trim()) await search($, t.query)
