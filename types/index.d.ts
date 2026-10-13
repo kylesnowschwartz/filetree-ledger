@@ -47,13 +47,15 @@ export type FileTree = {
   showSize: boolean
   dirSizes: Record<string, number>
   git: Record<string, GitLetter>
-  diff: Record<string, [number, number]>
+  // Lines added and removed against HEAD, per file and summed into each folder above it.
+  diff: Record<string, LineCounts>
   ignored: string[]
   untrackedDirs: string[]
   top: string
   prefix: string
   branch: Branch | null
-  counts: Record<string, [number, number, number]>
+  // A folder's changed files below it, by kind of change.
+  counts: Record<string, FileCounts>
   flash: string[]
   flashDim: string[]
   flashOn: boolean
@@ -73,6 +75,9 @@ export type Theme = {
 }
 
 export type LineCounts = { added: number; removed: number }
+
+// Changed files by kind: added counts new files, untracked or staged.
+export type FileCounts = { added: number; modified: number; deleted: number }
 
 export type EditTool = 'Edit' | 'Write' | 'MultiEdit' | 'NotebookEdit'
 

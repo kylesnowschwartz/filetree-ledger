@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { parseBranch, parseGit, parseNumstat, rollCounts, rollUp } from '../hooks/repo/parse'
 
 const ROOT = '/r'
-type LineCounts = Record<string, [number, number]>
+type LineCounts = Record<string, { added: number; removed: number }>
 
 test('a branch line gives the head, its upstream, and how far ahead and behind it is', () => {
   expect(parseBranch('## main...origin/main [ahead 2, behind 1]')).toEqual({ head: 'main', upstream: 'origin/main', ahead: 2, behind: 1 })
@@ -69,28 +69,28 @@ test('in a tree rooted below the repo top, only paths under the prefix map into 
 test('numstat adds line counts per file, binary files count as zero, and a rename counts on its new path', () => {
   const counts: LineCounts = {}
   parseNumstat('3\t1\tsrc/a.ts\0-\t-\timg.png\0' + '2\t0\t\0old.ts\0new.ts\0' + '1\t1\tsrc/a.ts\0', ROOT, '', counts)
-  expect(counts).toEqual({ '/r/src/a.ts': [4, 2], '/r/img.png': [0, 0], '/r/new.ts': [2, 0] })
+  expect(counts).toEqual({ '/r/src/a.ts': { added: 4, removed: 2 }, '/r/img.png': { added: 0, removed: 0 }, '/r/new.ts': { added: 2, removed: 0 } })
 })
 
 test('numstat skips records outside the prefix and records it cannot read', () => {
   const counts: LineCounts = {}
   parseNumstat('3\t1\tsub/a.ts\0 4\t4\tother/b.ts\0garbage\0', '/r/sub', 'sub/', counts)
-  expect(counts).toEqual({ '/r/sub/a.ts': [3, 1] })
+  expect(counts).toEqual({ '/r/sub/a.ts': { added: 3, removed: 1 } })
 })
 
 test('rolling up line counts sums every file into each folder above it, up to the tree root', () => {
-  const rolled = rollUp({ '/r/src/a.ts': [3, 1], '/r/src/lib/b.ts': [2, 2], '/r/c.ts': [1, 0] }, ROOT)
-  expect(rolled).toEqual({ '/r/src/a.ts': [3, 1], '/r/src/lib/b.ts': [2, 2], '/r/c.ts': [1, 0], '/r/src/lib': [2, 2], '/r/src': [5, 3], '/r': [6, 3] })
+  const rolled = rollUp({ '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src/lib/b.ts': { added: 2, removed: 2 }, '/r/c.ts': { added: 1, removed: 0 } }, ROOT)
+  expect(rolled).toEqual({ '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src/lib/b.ts': { added: 2, removed: 2 }, '/r/c.ts': { added: 1, removed: 0 }, '/r/src/lib': { added: 2, removed: 2 }, '/r/src': { added: 5, removed: 3 }, '/r': { added: 6, removed: 3 } })
 })
 
 test('rolling up leaves the file counts it was given unchanged', () => {
-  const counts: LineCounts = { '/r/a.ts': [1, 1] }
+  const counts: LineCounts = { '/r/a.ts': { added: 1, removed: 1 } }
   rollUp(counts, ROOT)
-  expect(counts).toEqual({ '/r/a.ts': [1, 1] })
+  expect(counts).toEqual({ '/r/a.ts': { added: 1, removed: 1 } })
 })
 
 test('a tree rooted at the file system root rolls totals, counts and letters up to the root itself', () => {
-  expect(rollUp({ '/a.ts': [1, 1], '/src/b.ts': [2, 0] }, '/')).toEqual({ '/a.ts': [1, 1], '/src/b.ts': [2, 0], '/src': [2, 0], '/': [3, 1] })
-  expect(rollCounts({ '/a.ts': 'mod', '/src/b.ts': 'new' }, '/')).toEqual({ '/': [1, 1, 0], '/src': [1, 0, 0] })
+  expect(rollUp({ '/a.ts': { added: 1, removed: 1 }, '/src/b.ts': { added: 2, removed: 0 } }, '/')).toEqual({ '/a.ts': { added: 1, removed: 1 }, '/src/b.ts': { added: 2, removed: 0 }, '/src': { added: 2, removed: 0 }, '/': { added: 3, removed: 1 } })
+  expect(rollCounts({ '/a.ts': 'mod', '/src/b.ts': 'new' }, '/')).toEqual({ '/': { added: 1, modified: 1, deleted: 0 }, '/src': { added: 1, modified: 0, deleted: 0 } })
   expect(parseGit(' M a.ts\0', '/', '').git).toEqual({ '/a.ts': 'M', '/': 'M' })
 })

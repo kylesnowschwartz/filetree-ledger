@@ -1,6 +1,6 @@
 import type { Elements, RenderElement } from 'claude-code'
 
-import type { Activity, FileTree, Theme } from '../../types'
+import type { Activity, FileTree, LineCounts, Theme } from '../../types'
 import type { ButtonProps } from '../button'
 import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
@@ -94,7 +94,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
   input.onPlaced({ from, max })
   if (t.showSize) input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
-  const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
+  const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
   const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
   const buttons = [
     { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
@@ -135,12 +135,12 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
         )}
         <Box flexGrow={1} />
         <Box flexDirection="row" flexShrink={0}>
-          {totals[0] > 0 && <Text color={ADD_COLOR}>{` +${totals[0]}`}</Text>}
-          {totals[1] > 0 && <Text color={DEL_COLOR}>{` -${totals[1]}`}</Text>}
+          {totals.added > 0 && <Text color={ADD_COLOR}>{` +${totals.added}`}</Text>}
+          {totals.removed > 0 && <Text color={DEL_COLOR}>{` -${totals.removed}`}</Text>}
           {rootCounts.map(c => (
             <Text color={c.c}>{c.t}</Text>
           ))}
-          {rootCounts.length === 0 && totals[0] === 0 && totals[1] === 0 && <Text color={theme.muted}> clean</Text>}
+          {rootCounts.length === 0 && totals.added === 0 && totals.removed === 0 && <Text color={theme.muted}> clean</Text>}
         </Box>
       </Box>
     )

@@ -24,11 +24,11 @@ test('focus: the cursor, or the last flashed file while following Claude, never 
 test('clean drops undefined fields, and folder counts show only the kinds present', async () => {
   expect(clean([{ t: 'a', c: undefined, b: true }])).toEqual([{ t: 'a', b: true }])
   expect(countSegs(undefined, theme)).toEqual([])
-  expect(countSegs([2, 0, 1], theme)).toEqual([{ t: ' ?:2', c: GIT_COLOR['?'] ?? ADD_COLOR }, { t: ' D:1', c: theme.urgent }])
+  expect(countSegs({ added: 2, modified: 0, deleted: 1 }, theme)).toEqual([{ t: ' ?:2', c: GIT_COLOR['?'] ?? ADD_COLOR }, { t: ' D:1', c: theme.urgent }])
 })
 
 test('a file row: indent, caret space, glyph, name, then its edit badge, line counts and git status', async () => {
-  const ctx = context({ git: { '/r/src/a.ts': 'M' }, diff: { '/r/src/a.ts': [3, 1] } }, { edited: { '/r/src/a.ts': '+3 -1 t2' } })
+  const ctx = context({ git: { '/r/src/a.ts': 'M' }, diff: { '/r/src/a.ts': { added: 3, removed: 1 } } }, { edited: { '/r/src/a.ts': '+3 -1 t2' } })
   const spec = rowSpec(row(node('/r/src/a.ts'), 1), ctx)
   expect(spec.id).toBe('/r/src/a.ts')
   expect(text(spec.left)).toBe('    · a.ts')
@@ -42,7 +42,7 @@ test('a file row: indent, caret space, glyph, name, then its edit badge, line co
 })
 
 test('a folder row shows its caret and counts; an ignored file is muted with the ignored badge', async () => {
-  const ctx = context({ counts: { '/r/src': [1, 2, 0] }, ignored: ['/r/dist'] })
+  const ctx = context({ counts: { '/r/src': { added: 1, modified: 2, deleted: 0 } }, ignored: ['/r/dist'] })
   const dir = rowSpec(row(node('/r/src', 'dir'), 0, true), ctx)
   expect(text(dir.left)).toBe('▾ ■ src')
   expect(text(dir.right)).toBe(' ?:1 M:2')

@@ -1,4 +1,4 @@
-import type { FileTree, Theme } from '../../types'
+import type { FileCounts, FileTree, Theme } from '../../types'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
 import { dirname, underAny } from '../paths/posix'
 import type { RowSpec, Seg } from '../rows'
@@ -45,13 +45,13 @@ export function clean(segs: Seg[]): Seg[] {
   return segs
 }
 
-// A folder's untracked, modified and deleted file counts.
-export function countSegs(c: [number, number, number] | undefined, theme: Theme): Seg[] {
+// A folder's new, modified and deleted file counts.
+export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
   if (!c) return []
   const out: Seg[] = []
-  if (c[0] > 0) out.push({ t: ` ?:${c[0]}`, c: GIT_COLOR['?'] ?? ADD_COLOR })
-  if (c[1] > 0) out.push({ t: ` M:${c[1]}`, c: GIT_COLOR.M ?? '#e5c07b' })
-  if (c[2] > 0) out.push({ t: ` D:${c[2]}`, c: theme.urgent })
+  if (c.added > 0) out.push({ t: ` ?:${c.added}`, c: GIT_COLOR['?'] ?? ADD_COLOR })
+  if (c.modified > 0) out.push({ t: ` M:${c.modified}`, c: GIT_COLOR.M ?? '#e5c07b' })
+  if (c.deleted > 0) out.push({ t: ` D:${c.deleted}`, c: theme.urgent })
   return out
 }
 
@@ -83,7 +83,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
           ? age(n.mtime, now)
           : stamp(n.mtime)
         : ''
-  const locText = loc ? `${loc[0] ? ` +${loc[0]}` : ''}${loc[1] ? ` -${loc[1]}` : ''}` : ''
+  const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id], theme) : []
   const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
   const countsText = dirCounts.map(c => c.t).join('')
@@ -103,8 +103,8 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const right: Seg[] = []
   if (session) right.push({ t: session, c: theme.muted })
   if (meta) right.push({ t: ` ${meta}`, c: theme.muted })
-  if (loc && loc[0] > 0) right.push({ t: ` +${loc[0]}`, c: ADD_COLOR })
-  if (loc && loc[1] > 0) right.push({ t: ` -${loc[1]}`, c: DEL_COLOR })
+  if (loc && loc.added > 0) right.push({ t: ` +${loc.added}`, c: ADD_COLOR })
+  if (loc && loc.removed > 0) right.push({ t: ` -${loc.removed}`, c: DEL_COLOR })
   right.push(...dirCounts)
   if (badge) right.push({ t: badge, c: status ? gitColor : theme.muted, b: true })
   return { id: n.id, left: clean(left), right: clean(right) }

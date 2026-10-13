@@ -1,3 +1,4 @@
+import type { LineCounts } from '../../types'
 import type { Io } from '../io'
 import { join } from '../paths/posix'
 import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './parse'
@@ -56,7 +57,7 @@ export function createRefresher() {
       const status = await git(io, root, ['status', '--porcelain=v1', '-b', '-z', '--ignored=traditional', '--untracked-files=normal', '--', '.'])
       if (status.exitCode !== 0) return
       const parsed = parseGit(status.stdout, root, t.prefix)
-      const diff: Record<string, [number, number]> = {}
+      const diff: Record<string, LineCounts> = {}
       const head = await git(io, root, ['diff', 'HEAD', '--numstat', '-z', '--', '.'])
       if (head.exitCode === 0) parseNumstat(head.stdout, root, t.prefix, diff)
       const files = { ...parsed.files }

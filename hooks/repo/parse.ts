@@ -1,4 +1,4 @@
-import type { Branch, GitLetter } from '../../types'
+import type { Branch, FileCounts, GitLetter, LineCounts } from '../../types'
 import { dirname, join } from '../paths/posix'
 
 export type GitStatus = {
@@ -69,7 +69,7 @@ export function parseGit(stdout: string, root: string, prefix: string): GitStatu
   return { git, ignored, untrackedDirs, branch, files }
 }
 
-export function parseNumstat(stdout: string, root: string, prefix: string, into: Record<string, [number, number]>): void {
+export function parseNumstat(stdout: string, root: string, prefix: string, into: Record<string, LineCounts>): void {
   const map = mapper(root, prefix)
   const parts = stdout.split('\0')
   for (let i = 0; i < parts.length; i++) {
@@ -87,18 +87,18 @@ export function parseNumstat(stdout: string, root: string, prefix: string, into:
     const del = m[2] === '-' ? 0 : Number(m[2])
     const abs = map(path)
     if (!abs) continue
-    const prev = into[abs] ?? [0, 0]
-    into[abs] = [prev[0] + add, prev[1] + del]
+    const prev = into[abs] ?? { added: 0, removed: 0 }
+    into[abs] = { added: prev.added + add, removed: prev.removed + del }
   }
 }
 
-export function rollUp(diff: Record<string, [number, number]>, root: string): Record<string, [number, number]> {
-  const out: Record<string, [number, number]> = { ...diff }
-  for (const [path, [add, del]] of Object.entries(diff)) {
+export function rollUp(diff: Record<string, LineCounts>, root: string): Record<string, LineCounts> {
+  const out: Record<string, LineCounts> = { ...diff }
+  for (const [path, { added, removed }] of Object.entries(diff)) {
     let dir = dirname(path)
     while (dir.length >= root.length && (dir !== '/' || root === '/')) {
-      const prev = out[dir] ?? [0, 0]
-      out[dir] = [prev[0] + add, prev[1] + del]
+      const prev = out[dir] ?? { added: 0, removed: 0 }
+      out[dir] = { added: prev.added + added, removed: prev.removed + removed }
       if (dir === root) break
       dir = dirname(dir)
     }
@@ -106,13 +106,13 @@ export function rollUp(diff: Record<string, [number, number]>, root: string): Re
   return out
 }
 
-export function rollCounts(files: Record<string, Change>, root: string): Record<string, [number, number, number]> {
-  const out: Record<string, [number, number, number]> = {}
-  const slot = { new: 0, mod: 1, del: 2 } as const
+export function rollCounts(files: Record<string, Change>, root: string): Record<string, FileCounts> {
+  const out: Record<string, FileCounts> = {}
+  const slot = { new: 'added', mod: 'modified', del: 'deleted' } as const
   for (const [path, change] of Object.entries(files)) {
     let dir = dirname(path)
     while (dir.length >= root.length && (dir !== '/' || root === '/')) {
-      const cur = out[dir] ?? [0, 0, 0]
+      const cur = out[dir] ?? { added: 0, modified: 0, deleted: 0 }
       cur[slot[change]] += 1
       out[dir] = cur
       if (dir === root) break

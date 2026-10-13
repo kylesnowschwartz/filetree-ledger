@@ -28,3 +28,9 @@ test('a tree stored in the current layout is kept as stored', { timeoutMs: 20_00
   const shown = await shownAfterStart($, on, { ...emptyTree(ROOT), nodes: [ghost] })
   expect(shown).toContain('ghost.ts')
 })
+
+test('a tree stored with counts as number lists reads as empty', { timeoutMs: 20_000 }, async ($, on) => {
+  const shown = await shownAfterStart($, on, { ...emptyTree(ROOT), shape: 1, nodes: [ghost], counts: { [ROOT]: [1, 0, 0] }, diff: { [ghost.id]: [2, 1] } })
+  expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
+  expect(shown).not.toContain('ghost.ts')
+})
