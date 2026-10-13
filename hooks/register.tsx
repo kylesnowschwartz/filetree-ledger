@@ -8,6 +8,7 @@ import type { RowSpec, RowsProps, Seg } from './rows'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './glyphs/icons'
 import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
+import { createFlasher } from './flash/flash'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -15,6 +16,7 @@ import { createRefresher, detectRepo, git } from './repo/repo'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
+  BRANCH_ROW,
   DEFAULT_THEME,
   emptyTree,
   formatSize,
@@ -36,8 +38,6 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const BRANCH_ROW = '#branch'
-const FLASH_MS = 2700
 const RUNNING_MAX_MS = 600_000
 const NO_REPO_DEPTH = 4
 const DOUBLE_MS = 450
@@ -57,11 +57,9 @@ const SIZE_JOBS = 2
 const SIZE_WALK_LIMIT = 50_000
 const AGE_TICK_MS = 60_000
 
-let blink: Timer | null = null
 let themePoll: Timer | null = null
 let ageTick: Timer | null = null
 let themeMtime: number | null = null
-let generation = 0
 let lastPress = { key: '', at: 0 }
 let noNerd = false
 let glyphSetting = 'auto'
@@ -99,6 +97,7 @@ const sizing = new Set<string>()
 const background = new Map<string, Background>()
 const lister = createLister()
 const refresher = createRefresher()
+const flasher = createFlasher(keepTop)
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
   platform ??= (async () => {
@@ -151,6 +150,7 @@ function ioFor($: EngineInterface): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), exists: path => exists($, path) },
     process: { run: (argv, init) => $.process.run(argv, init) },
+    clock: { after: (ms, fn) => $.clock.after(ms, fn) },
     ui: { toast: text => $.ui.toast(text), shortPath },
     tree: { get: () => get($), patch: fn => patch($, fn) },
   }
@@ -158,9 +158,7 @@ function ioFor($: EngineInterface): Io {
 
 async function reset($: EngineInterface, root: string, focus = false): Promise<void> {
   const prev = await get($)
-  generation += 1
-  blink?.cancel()
-  blink = null
+  flasher.stop()
   lastRoot = root
   searchIndex = null
   sizeEpoch += 1
@@ -340,54 +338,6 @@ function keepTop(cur: FileTree, expanded: string[]): Partial<FileTree> {
   const top = visibleRows(cur)[cur.scroll ?? view.from]?.node.id
   const at = top ? visibleRows({ ...cur, expanded }).findIndex(r => r.node.id === top) : -1
   return at < 0 ? {} : { scroll: at }
-}
-
-async function flash($: EngineInterface, tones: Record<string, string>): Promise<void> {
-  const unique = Object.keys(tones)
-  if (unique.length === 0) return
-  const mine = ++generation
-  const root = (await get($)).root
-  blink?.cancel()
-  blink = null
-  await patch($, cur => {
-    if (cur.root !== root) return {}
-    const open = new Set(cur.expanded)
-    const bright = new Set([...(cur.flashOn ? cur.flash.filter(id => !unique.includes(id)) : []), ...unique])
-    const dim = new Set<string>()
-    const all: Record<string, string> = cur.flashOn ? { ...cur.flashTones } : {}
-    if (cur.flashOn) {
-      for (const id of cur.flashDim) dim.add(id)
-    }
-    for (const id of unique) {
-      const tone = tones[id] ?? 'orange'
-      all[id] = tone
-      if (id === BRANCH_ROW) continue
-      const chain = ancestorsOf(id, cur.root)
-      if (!chain.some(a => !open.has(a))) continue
-      for (const a of chain) {
-        if (!open.has(a)) {
-          dim.add(a)
-          all[a] = all[a] ?? tone
-        }
-        open.add(a)
-      }
-    }
-    for (const id of bright) dim.delete(id)
-    return {
-      flash: [...bright],
-      flashDim: [...dim],
-      flashOn: true,
-      flashTones: all,
-      expanded: [...open],
-      ...keepTop(cur, [...open]),
-    }
-  })
-  if (generation !== mine) return
-  blink = $.clock.after(FLASH_MS, () => {
-    if (generation !== mine) return
-    blink = null
-    void patch($, cur => (generation === mine ? { flash: [], flashDim: [], flashOn: false, flashTones: {} } : {}))
-  })
 }
 
 async function followCwd($: EngineInterface): Promise<boolean> {
@@ -623,7 +573,7 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
     if (pushLike) tones[BRANCH_ROW] = pushLike.tone
     else if (committed) tones[BRANCH_ROW] = 'green'
   }
-  await flash($, tones)
+  await flasher.flash(ioFor($), tones)
 }
 
 function scheduleScan($: EngineInterface, job: Job): void {
@@ -665,7 +615,7 @@ async function touched($: EngineInterface, paths: string[], tone: string, show: 
   if (!show) return
   const tones: Record<string, string> = {}
   for (const p of within) tones[p] = tone
-  await flash($, tones)
+  await flasher.flash(ioFor($), tones)
 }
 
 async function reveal($: EngineInterface, paths: string[]): Promise<void> {

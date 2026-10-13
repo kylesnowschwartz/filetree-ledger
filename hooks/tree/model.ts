@@ -4,6 +4,9 @@ import { ancestorsOf, dirname, inside, join, relative } from '../paths/posix'
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
 export type Row = { node: FileNode; depth: number; open: boolean }
 
+// The id of the header row that shows the git branch; it is not a path.
+export const BRANCH_ROW = '#branch'
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export const DEFAULT_THEME: Theme = {
