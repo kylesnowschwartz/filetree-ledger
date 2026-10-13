@@ -10,10 +10,11 @@ import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
 import { createActivityLog, type Outcome } from './activity/log'
+import { createScanner, type Job, type Since } from './scan/scan'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
-import { createRefresher, detectRepo, git, gitPaths } from './repo/repo'
+import { createRefresher, detectRepo, git } from './repo/repo'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
@@ -27,7 +28,6 @@ import {
   stamp,
   visibleRows,
 } from './tree/model'
-import type { Change } from './repo/parse'
 import { type GitAction, gitActions } from './shell/git-actions'
 import { readOnly, readTargets } from './shell/reads'
 import { chainOf } from './shell/segments'
@@ -40,11 +40,8 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const NO_REPO_DEPTH = 4
 const DOUBLE_MS = 450
-const FIND_LIMIT = 200
 const ROWS_BUDGET = 80_000
-const READ_REVEAL_LIMIT = 12
 const SEARCH_REVEAL_LIMIT = 60
 const ADD_COLOR = '#98c379'
 const DEL_COLOR = '#e06c75'
@@ -68,9 +65,6 @@ let previewed: { path: string; text: string; note: string } | null = null
 let previewRows = 20
 let follow = true
 let followClaude = true
-let scanning: Promise<void> | null = null
-let scanJobs: Job[] = []
-let queuedReads: string[] = []
 let showReads = true
 let showWrites = true
 let searchIndex: { root: string; paths: Promise<string[]> } | null = null
@@ -98,6 +92,17 @@ const lister = createLister()
 const refresher = createRefresher()
 const flasher = createFlasher(keepTop)
 const activityLog = createActivityLog()
+const scanner = createScanner({
+  lister,
+  refresher,
+  flasher,
+  pruneArgs,
+  staleSizes,
+  forgetSearch: () => {
+    searchIndex = null
+  },
+  shows: () => ({ reads: showReads, writes: showWrites }),
+})
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
   platform ??= (async () => {
@@ -153,7 +158,7 @@ function ioFor($: EngineInterface): Io {
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
     ui: { toast: text => $.ui.toast(text), shortPath },
-    tree: { get: () => get($), patch: fn => patch($, fn) },
+    tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
 }
 
@@ -178,45 +183,9 @@ function pruneArgs(root: string, ignored: string[] = []): string[] {
   return ['(', ...names.flatMap((name, i) => (i === 0 ? ['-name', name] : ['-o', '-name', name])), ...ignored.flatMap(p => ['-o', '-path', p]), ')', '-prune', '-o']
 }
 
-async function newer($: EngineInterface, paths: string[], sinceMs: number): Promise<string[]> {
-  const stats = await Promise.all(
-    paths.map(async p => {
-      try {
-        return (await $.fs.stat(p)).mtimeMs > sinceMs ? p : ''
-      } catch {
-        return ''
-      }
-    }),
-  )
-  return stats.filter(Boolean)
-}
-
 function broad(root: string): boolean {
   return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
 }
-
-async function changedSince($: EngineInterface, root: string, since: Since, depth: number, ignored: string[] = []): Promise<string[]> {
-  if (rootOfDisk(root)) return []
-  const test = since.mark ? ['-newer', since.mark] : ['-newermt', `@${(since.ms / 1000).toFixed(3)}`]
-  try {
-    const run = await $.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...pruneArgs(root, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
-    return run.stdout.split('\0').filter(p => p && p !== root)
-  } catch {
-    return []
-  }
-}
-
-async function changedInRepo($: EngineInterface, root: string, since: Since, before: Record<string, Change>, ignored: string[]): Promise<{ hits: string[]; gone: string[] }> {
-  if (since.os !== 'win32') return { hits: await changedSince($, root, since, 0, ignored), gone: [] }
-  const files = refresher.changesIn(root)
-  if (!files) return { hits: [], gone: [] }
-  const entries = Object.entries(files)
-  const gone = entries.filter(([p, c]) => c === 'del' && before[p] !== 'del').map(([p]) => p)
-  const live = entries.filter(([, c]) => c !== 'del').map(([p]) => p)
-  return { hits: await newer($, live.slice(0, 4_000), since.ms), gone }
-}
-
-type Since = { ms: number; mark: string; os: 'linux' | 'darwin' | 'win32' }
 
 async function sinceNow($: EngineInterface, writes: boolean): Promise<Since> {
   const ms = await $.clock.now()
@@ -321,7 +290,6 @@ async function followCwd($: EngineInterface): Promise<boolean> {
 }
 
 type Pending = { actions: GitAction[]; ids: number[]; command: string; head: string }
-type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean }
 type Background = { p: Pending | null; job: Job; reads: string[] }
 type GitOperation = NonNullable<BuiltinToolResults['Bash']['gitOperation']>
 
@@ -382,8 +350,8 @@ async function settleBackground($: EngineInterface, text: string): Promise<void>
     const ok = status === 'completed'
     const results = task.p ? await outcomes($, task.p, ok, undefined) : []
     if (task.p) await activityLog.finish(ioFor($), task.p, results)
-    if (showReads) queuedReads.push(...task.reads)
-    scheduleScan($, { ...task.job, actions: proven(task.p, results) })
+    if (showReads) scanner.queueReads(task.reads)
+    scanner.schedule(ioFor($), { ...task.job, actions: proven(task.p, results) })
   }
 }
 
@@ -431,97 +399,6 @@ async function exists($: EngineInterface, path: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
-  const reads = queuedReads
-  queuedReads = []
-  if (await followCwd($)) return
-  const t = await get($)
-  if (!t.root) return
-  const actions = jobs.flatMap(j => j.actions)
-  const writers = jobs.filter(j => !j.readOnly)
-  const since = (writers.length ? writers : jobs).reduce((a, j) => (j.since.ms < a.ms ? j.since : a), (writers[0] ?? jobs[0])?.since ?? { ms: 0, mark: '', os: 'linux' as const })
-  const writes = !jobs.every(j => j.readOnly)
-  const before = refresher.changesIn(t.root) ?? {}
-  if (jobs.some(j => j.initRepo)) await detectRepo(ioFor($))
-  else if (!t.top && (await exists($, join(t.root, '.git')))) await detectRepo(ioFor($))
-  const probed = await get($)
-  if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(ioFor($))
-  if (writes) {
-    searchIndex = null
-    await staleSizes(ioFor($))
-  }
-  const fresh = await get($)
-  const ignored = new Set(fresh.ignored)
-  const tones: Record<string, string> = {}
-  if (writes) {
-    const found = fresh.top
-      ? await changedInRepo($, t.root, since, before, fresh.ignored)
-      : { hits: since.os === 'win32' ? [] : await changedSince($, t.root, since, NO_REPO_DEPTH), gone: [] }
-    const hits = found.hits.filter(x => inside(t.root, x) && !underAny(x, ignored, t.root)).slice(0, FIND_LIMIT)
-    await lister.revealPaths(ioFor($), hits)
-    const loaded = await get($)
-    const dirs = [...new Set([loaded.root, ...openDirs(loaded), ...hits.map(dirname), ...found.gone.map(dirname)])].filter(d => inside(loaded.root, d))
-    const listed = await lister.loadDirs(ioFor($), dirs)
-    if (!fresh.top && since.os === 'win32')
-      for (const kids of listed.values()) for (const n of kids) if (n.mtime > since.ms && hits.length < FIND_LIMIT) hits.push(n.id)
-    await patch($, cur => {
-      const ids = new Set(cur.nodes.map(n => n.id))
-      return { expanded: cur.expanded.filter(id => ids.has(id)) }
-    })
-    const present = new Set((await get($)).nodes.map(n => n.id))
-    const touchTone = actions.find(a => !['commit', 'push', 'add'].includes(a.verb))?.tone ?? 'orange'
-    if (showWrites) for (const id of hits) if (present.has(id)) tones[id] = touchTone
-  }
-  if (showReads) {
-    const found: string[] = []
-    for (const r of reads) {
-      if (found.length >= READ_REVEAL_LIMIT) break
-      if (r !== t.root && inside(t.root, r) && !underAny(r, ignored, t.root) && (await exists($, r))) found.push(r)
-    }
-    if (found.length) {
-      await lister.revealPaths(ioFor($), found)
-      const shown = new Set((await get($)).nodes.map(n => n.id))
-      for (const r of found) if (shown.has(r) && !tones[r]) tones[r] = 'purple'
-    }
-  }
-  if (showWrites && actions.length) {
-    const final = await get($)
-    const committed = actions.some(a => a.verb === 'commit')
-    if ((committed || actions.some(a => a.verb === 'add')) && final.top) {
-      const paths = (await gitPaths(ioFor($), final.root, final.prefix, committed)).filter(x => !underAny(x, ignored, final.root)).slice(0, READ_REVEAL_LIMIT)
-      await lister.revealPaths(ioFor($), paths)
-      const shown = new Set((await get($)).nodes.map(n => n.id))
-      for (const x of paths) if (shown.has(x)) tones[x] = 'green'
-    }
-    const pushLike = actions.find(a => ['push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'tag'].includes(a.verb) || a.kind.startsWith('gh '))
-    if (pushLike) tones[BRANCH_ROW] = pushLike.tone
-    else if (committed) tones[BRANCH_ROW] = 'green'
-  }
-  await flasher.flash(ioFor($), tones)
-}
-
-function scheduleScan($: EngineInterface, job: Job): void {
-  scanJobs.push(job)
-  if (scanning) return
-  scanning = (async () => {
-    while (scanJobs.length) {
-      const jobs = scanJobs
-      scanJobs = []
-      // A batch that fails is reported and dropped; the jobs queued behind it still run.
-      try {
-        await afterBash($, jobs)
-      } catch (err) {
-        $.ui.toast(`could not update the tree after a command: ${err instanceof Error ? err.message : String(err)}`)
-      } finally {
-        const marks = jobs.map(j => j.since.mark).filter(Boolean)
-        if (marks.length) await $.process.run(['rm', '-f', ...marks], { timeoutMs: 3_000 }).catch(() => undefined)
-      }
-    }
-  })().finally(() => {
-    scanning = null
-  })
 }
 
 async function touched($: EngineInterface, paths: string[], tone: string, show: boolean): Promise<void> {
@@ -906,8 +783,8 @@ export const register: Register = (on, options) => {
       else void (async () => {
         const results = pending ? await outcomes($, pending, !result.isError, out.gitOperation) : []
         if (pending) await activityLog.finish(ioFor($), pending, results)
-        queuedReads.push(...reads)
-        scheduleScan($, { ...job, actions: proven(pending, results) })
+        scanner.queueReads(reads)
+        scanner.schedule(ioFor($), { ...job, actions: proven(pending, results) })
       })()
       if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
     } else {

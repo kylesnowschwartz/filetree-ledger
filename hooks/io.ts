@@ -27,5 +27,7 @@ export type Io = {
   tree: {
     get(): Promise<FileTree>
     patch(fn: (t: FileTree) => Partial<FileTree>): Promise<void>
+    // Moves the tree to the session directory when it follows it; true when the tree moved.
+    followCwd(): Promise<boolean>
   }
 }
