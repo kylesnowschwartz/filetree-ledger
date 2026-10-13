@@ -3,12 +3,16 @@ import type { Io } from '../io'
 import { ancestorsOf, join } from '../paths/posix'
 import { replaceChildren, toNodes } from './model'
 
+// A folder's listing: its entries; gone when the folder no longer exists, so its rows go too;
+// unreadable when listing it failed, so the rows it had stay.
+export type Listing = { kind: 'listed'; nodes: FileNode[] } | { kind: 'gone' } | { kind: 'unreadable' }
+
 export function createLister() {
   let listSeq = 0
   const listLatest = new Map<string, number>()
   const unreadable = new Set<string>()
 
-  async function list(io: Pick<Io, 'fs' | 'ui'>, dir: string): Promise<FileNode[] | null> {
+  async function list(io: Pick<Io, 'fs' | 'ui'>, dir: string): Promise<Listing> {
     try {
       const entries = await io.fs.list(dir)
       const resolved = await Promise.all(
@@ -25,14 +29,14 @@ export function createLister() {
         }),
       )
       unreadable.delete(dir)
-      return toNodes(dir, resolved)
+      return { kind: 'listed', nodes: toNodes(dir, resolved) }
     } catch (err) {
-      if (!(await io.fs.exists(dir))) return []
+      if (!(await io.fs.exists(dir))) return { kind: 'gone' }
       if (!unreadable.has(dir)) {
         unreadable.add(dir)
         io.ui.toast(`could not list ${io.ui.shortPath(dir)}: ${err instanceof Error ? err.message : String(err)}`)
       }
-      return null
+      return { kind: 'unreadable' }
     }
   }
 
@@ -42,10 +46,11 @@ export function createLister() {
     for (const dir of dirs) listLatest.set(dir, seq)
     const results = await Promise.all(dirs.map(async dir => [dir, await list(io, dir)] as const))
     const listed = new Map<string, FileNode[]>()
-    for (const [dir, kids] of results) {
+    for (const [dir, listing] of results) {
       if (listLatest.get(dir) !== seq) continue
       listLatest.delete(dir)
-      if (kids) listed.set(dir, kids)
+      if (listing.kind === 'listed') listed.set(dir, listing.nodes)
+      else if (listing.kind === 'gone') listed.set(dir, [])
     }
     await io.tree.patch(t => (t.root === root ? { nodes: replaceChildren(t.nodes, listed) } : {}))
     return listed

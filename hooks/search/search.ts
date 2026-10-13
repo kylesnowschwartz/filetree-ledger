@@ -24,7 +24,8 @@ export function createSearcher(deps: SearchDeps) {
     for (let d = 0; d < depth && level.length && out.length < limit; d++) {
       const next: string[] = []
       for (const dir of level) {
-        for (const n of (await lister.list(io, dir)) ?? []) {
+        const listing = await lister.list(io, dir)
+        for (const n of listing.kind === 'listed' ? listing.nodes : []) {
           if (n.kind === 'dir') {
             if (!PRUNE.includes(n.name)) next.push(n.id)
           } else out.push(n.id)
