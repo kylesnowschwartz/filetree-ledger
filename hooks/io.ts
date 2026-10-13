@@ -27,7 +27,13 @@ export type Io = {
   session: {
     // The session directory, with forward slashes.
     cwd(): Promise<string>
+    id(): Promise<string>
   }
+  env: {
+    // TMPDIR; the engine takes an environment variable name only as a literal.
+    tmpDir(): Promise<string | undefined>
+  }
+  os(): Promise<'linux' | 'darwin' | 'win32'>
   tree: {
     get(): Promise<FileTree>
     patch(fn: (t: FileTree) => Partial<FileTree>): Promise<void>

@@ -1,4 +1,4 @@
-import { type BuiltinToolResults, type EngineInterface, type Register, type Timer, update } from 'claude-code'
+import { type EngineInterface, type Register, type Timer, update } from 'claude-code'
 import { LINUX_LAUNCH, openCommand, openWithCommand } from './open'
 import type { ButtonProps } from './button'
 
@@ -10,13 +10,11 @@ import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
 import { createActivityLog } from './activity/log'
-import { createScanner, type Job, type Since } from './scan/scan'
-import { failAll, outcomes, type Pending, proven } from './scan/outcomes'
+import { createScanner } from './scan/scan'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
-import { createRefresher, detectRepo, git, headOf } from './repo/repo'
-import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
+import { createRefresher, detectRepo, git } from './repo/repo'
 import {
   age,
   BRANCH_ROW,
@@ -29,8 +27,6 @@ import {
   stamp,
   visibleRows,
 } from './tree/model'
-import { type GitAction, gitActions } from './shell/git-actions'
-import { readOnly, readTargets } from './shell/reads'
 import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, rootOfDisk, underAny, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
@@ -76,7 +72,6 @@ let lastSync = 0
 let noDock = false
 let home = ''
 let platform: Promise<'linux' | 'darwin' | 'win32'> | null = null
-let markId = 0
 let lastRoot = ''
 // The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
 let watchedGitDir = ''
@@ -87,7 +82,6 @@ let sizeEpoch = 0
 let sizeActive = 0
 let sizeQueue: string[] = []
 const sizing = new Set<string>()
-const background = new Map<string, Background>()
 const lister = createLister()
 const refresher = createRefresher()
 const flasher = createFlasher(keepTop)
@@ -102,6 +96,10 @@ const scanner = createScanner({
     searchIndex = null
   },
   shows: () => ({ reads: showReads, writes: showWrites }),
+  activityLog,
+  touched,
+  home: () => home,
+  follows: () => follow,
 })
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
@@ -158,7 +156,9 @@ function ioFor($: EngineInterface): Io {
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
     ui: { toast: text => $.ui.toast(text), shortPath },
-    session: { cwd: () => cwdOf($) },
+    session: { cwd: () => cwdOf($), id: () => $.session.id() },
+    env: { tmpDir: () => $.env.get('TMPDIR') },
+    os: () => osName($),
     tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
 }
@@ -186,19 +186,6 @@ function pruneArgs(root: string, ignored: string[] = []): string[] {
 
 function broad(root: string): boolean {
   return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
-}
-
-async function sinceNow($: EngineInterface, writes: boolean): Promise<Since> {
-  const ms = await $.clock.now()
-  const os = await osName($)
-  if (os !== 'darwin' || !writes) return { ms, mark: '', os }
-  const mark = `${((await $.env.get('TMPDIR')) || '/tmp').replace(/\/+$/, '')}/filetree-${await $.session.id()}-${++markId}.mark`
-  try {
-    await $.process.run(['touch', mark], { timeoutMs: 3_000 })
-    return { ms, mark, os }
-  } catch {
-    return { ms, mark: '', os }
-  }
 }
 
 async function walkSize($: EngineInterface, dir: string): Promise<number> {
@@ -290,29 +277,6 @@ async function followCwd($: EngineInterface): Promise<boolean> {
   return true
 }
 
-type Background = { p: Pending | null; job: Job; reads: string[] }
-
-function taskEnds(text: string): [string, string][] {
-  return [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(m => {
-    const id = /<task-id>([^<]*)<\/task-id>/.exec(m[1] ?? '')?.[1]?.trim()
-    const status = /<status>([^<]*)<\/status>/.exec(m[1] ?? '')?.[1]?.trim()
-    return id && status ? [[id, status] as [string, string]] : []
-  })
-}
-
-async function settleBackground($: EngineInterface, text: string): Promise<void> {
-  if (background.size === 0 || !text.includes('<task-notification>')) return
-  for (const [id, status] of taskEnds(text)) {
-    const task = background.get(id)
-    if (!task) continue
-    background.delete(id)
-    const ok = status === 'completed'
-    const results = task.p ? await outcomes(ioFor($), task.p, ok, undefined) : []
-    if (task.p) await activityLog.finish(ioFor($), task.p, results)
-    if (showReads) scanner.queueReads(task.reads)
-    scanner.schedule(ioFor($), { ...task.job, actions: proven(task.p, results) })
-  }
-}
 
 async function gitDir($: EngineInterface, cwd: string): Promise<string> {
   for (let dir = cwd, i = 0; i < 64; i++) {
@@ -360,24 +324,24 @@ async function exists($: EngineInterface, path: string): Promise<boolean> {
   }
 }
 
-async function touched($: EngineInterface, paths: string[], tone: string, show: boolean): Promise<void> {
+async function touched(io: Io, paths: string[], tone: string, show: boolean): Promise<void> {
   if (tone !== 'purple' && previewed && paths.map(posix).includes(previewed.path)) previewed = null
-  if (await followCwd($)) return
-  const t = await get($)
+  if (await io.tree.followCwd()) return
+  const t = await io.tree.get()
   if (!t.root) return
   const within = paths.map(posix).filter(p => inside(t.root, p))
   if (within.length === 0) return
   if (tone !== 'purple') {
     searchIndex = null
-    await staleSizes(ioFor($), within)
-    await lister.revealPaths(ioFor($), within.map(dirname))
-    await lister.loadDirs(ioFor($), [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
-    await refresher.refresh(ioFor($))
-  } else await lister.revealPaths(ioFor($), within)
+    await staleSizes(io, within)
+    await lister.revealPaths(io, within.map(dirname))
+    await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
+    await refresher.refresh(io)
+  } else await lister.revealPaths(io, within)
   if (!show) return
   const tones: Record<string, string> = {}
   for (const p of within) tones[p] = tone
-  await flasher.flash(ioFor($), tones)
+  await flasher.flash(io, tones)
 }
 
 async function reveal($: EngineInterface, paths: string[]): Promise<void> {
@@ -705,64 +669,12 @@ export const register: Register = (on, options) => {
     return { text: `File tree on ${shortPath(root)}${follow ? ' (follows the cwd)' : ''}.` }
   })
 
-  on('tool.call', async ($, e, next) => {
-    // PowerShell is not in every build's tool types, so its name is compared as a string.
-    const tool: string = e.tool
-    const shell = tool === 'Bash' || tool === 'PowerShell'
-    if (!EDIT_TOOL.test(tool) && !shell) return next(e)
-    const command = e.tool === 'Bash' ? e.command : shell && 'command' in e && typeof e.command === 'string' ? e.command : ''
-    const cwd = shell ? await cwdOf($) : ''
-    const actions = gitActions(command)
-    const quiet = !actions.length && readOnly(command)
-    const since = await sinceNow($, shell && !quiet)
-    const before = actions.some(a => a.verb === 'commit') ? await get($) : null
-    const head = before?.top ? await headOf(ioFor($), before.root) : ''
-    const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(ioFor($), actions), command, head } : null
-    let result: Awaited<ReturnType<typeof next>>
-    try {
-      result = await next(e)
-    } catch (err) {
-      if (pending) await activityLog.finish(ioFor($), pending, failAll(pending))
-      if (since.mark) void $.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
-      throw err
-    }
-    if (pending && result.deny) {
-      const ids = pending.ids
-      void activityLog.drop(ioFor($), ids)
-    }
-    if (result.deny || (result.isError && !shell)) {
-      if (since.mark) void $.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
-      return result
-    }
-    if (shell) {
-      const out: Partial<BuiltinToolResults['Bash']> = !result.isError && result.result && typeof result.result === 'object' ? (result.result as Partial<BuiltinToolResults['Bash']>) : {}
-      const reads = showReads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', home) : []
-      const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
-      if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
-      else void (async () => {
-        const results = pending ? await outcomes(ioFor($), pending, !result.isError, out.gitOperation) : []
-        if (pending) await activityLog.finish(ioFor($), pending, results)
-        scanner.queueReads(reads)
-        scanner.schedule(ioFor($), { ...job, actions: proven(pending, results) })
-      })()
-      if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
-    } else {
-      // An edit tool does not change the session's directory, so it is read after the call, where
-      // a failure cannot reach the call. A staged edit leaves the file unchanged until review.
-      const edit = editResultOf(tool, result.result)
-      if (edit && !isStaged(edit))
-        void (async () => {
-          const file = editedFile(edit, await cwdOf($))
-          if (file) await touched($, [file], 'orange', showWrites)
-        })().catch(err => $.ui.toast(`could not show the ${tool} in the tree: ${err instanceof Error ? err.message : String(err)}`))
-    }
-    return result
-  })
+  on('tool.call', async ($, e, next) => scanner.afterToolCall(ioFor($), e, next))
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const result = await next(e)
     if (result.deny || result.isError || e.tool !== 'Read' || !showReads) return result
-    void touched($, [posix(e.file_path)], 'purple', true)
+    void touched(ioFor($), [posix(e.file_path)], 'purple', true)
     return result
   })
 
@@ -773,7 +685,7 @@ export const register: Register = (on, options) => {
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
-    void touched($, names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), home)), 'purple', true)
+    void touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), home)), 'purple', true)
     return result
   })
 
@@ -887,7 +799,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    void settleBackground($, e.text)
+    void scanner.settleBackground(ioFor($), e.text)
     if (!(await followCwd($))) void sync($)
     const t = await get($)
     const context = [...(e.context ?? [])]
@@ -917,7 +829,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.attachment', async ($, e, next) => {
-    void settleBackground($, e.text)
+    void scanner.settleBackground(ioFor($), e.text)
     return next(e)
   })
 

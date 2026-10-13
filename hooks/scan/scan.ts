@@ -1,12 +1,18 @@
+import type { BuiltinToolResults, Next, ToolCallInput } from 'claude-code'
+
 import type { FileTree } from '../../types'
+import type { createActivityLog } from '../activity/log'
+import { EDIT_TOOL, editedFile, editResultOf, isStaged } from '../edits/result'
 import type { createFlasher } from '../flash/flash'
 import type { Io } from '../io'
 import { dirname, inside, join, rootOfDisk, underAny } from '../paths/posix'
 import type { Change } from '../repo/parse'
-import { type createRefresher, detectRepo, gitPaths } from '../repo/repo'
-import type { GitAction } from '../shell/git-actions'
+import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
+import { type GitAction, gitActions } from '../shell/git-actions'
+import { readOnly, readTargets } from '../shell/reads'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
+import { failAll, outcomes, type Pending, proven } from './outcomes'
 
 const NO_REPO_DEPTH = 4
 const FIND_LIMIT = 200
@@ -14,16 +20,22 @@ const READ_REVEAL_LIMIT = 12
 
 export type Since = { ms: number; mark: string; os: 'linux' | 'darwin' | 'win32' }
 export type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean }
+type Background = { p: Pending | null; job: Job; reads: string[] }
 
 export type ScanDeps = {
   lister: ReturnType<typeof createLister>
   refresher: ReturnType<typeof createRefresher>
   flasher: ReturnType<typeof createFlasher>
+  activityLog: ReturnType<typeof createActivityLog>
   // The find arguments that skip heavy folders under root and the ignored paths.
   pruneArgs: (root: string, ignored?: string[]) => string[]
   staleSizes: (io: Pick<Io, 'tree'>) => Promise<void>
   forgetSearch: () => void
   shows: () => { reads: boolean; writes: boolean }
+  // Lists, reveals and flashes paths a tool touched.
+  touched: (io: Io, paths: string[], tone: string, show: boolean) => Promise<void>
+  home: () => string
+  follows: () => boolean
 }
 
 // What one batch of finished commands knows when it starts gathering the rows to flash.
@@ -38,8 +50,18 @@ type Scan = {
   reads: string[]
 }
 
+function taskEnds(text: string): [string, string][] {
+  return [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(m => {
+    const id = /<task-id>([^<]*)<\/task-id>/.exec(m[1] ?? '')?.[1]?.trim()
+    const status = /<status>([^<]*)<\/status>/.exec(m[1] ?? '')?.[1]?.trim()
+    return id && status ? [[id, status] as [string, string]] : []
+  })
+}
+
 export function createScanner(deps: ScanDeps) {
-  const { lister, refresher, flasher } = deps
+  const { lister, refresher, flasher, activityLog } = deps
+  let markId = 0
+  const background = new Map<string, Background>()
   let scanning: Promise<void> | null = null
   let scanJobs: Job[] = []
   let queuedReads: string[] = []
@@ -185,5 +207,86 @@ export function createScanner(deps: ScanDeps) {
     })
   }
 
-  return { queueReads, schedule }
+  async function sinceNow(io: Io, writes: boolean): Promise<Since> {
+    const ms = await io.clock.now()
+    const os = await io.os()
+    if (os !== 'darwin' || !writes) return { ms, mark: '', os }
+    const mark = `${((await io.env.tmpDir()) || '/tmp').replace(/\/+$/, '')}/filetree-${await io.session.id()}-${++markId}.mark`
+    try {
+      await io.process.run(['touch', mark], { timeoutMs: 3_000 })
+      return { ms, mark, os }
+    } catch {
+      return { ms, mark: '', os }
+    }
+  }
+
+  async function settleBackground(io: Io, text: string): Promise<void> {
+    if (background.size === 0 || !text.includes('<task-notification>')) return
+    for (const [id, status] of taskEnds(text)) {
+      const task = background.get(id)
+      if (!task) continue
+      background.delete(id)
+      const ok = status === 'completed'
+      const results = task.p ? await outcomes(io, task.p, ok, undefined) : []
+      if (task.p) await activityLog.finish(io, task.p, results)
+      if (deps.shows().reads) queueReads(task.reads)
+      schedule(io, { ...task.job, actions: proven(task.p, results) })
+    }
+  }
+
+  async function afterToolCall(io: Io, e: ToolCallInput, next: Next<'tool.call'>) {
+    // PowerShell is not in every build's tool types, so its name is compared as a string.
+    const tool: string = e.tool
+    const shell = tool === 'Bash' || tool === 'PowerShell'
+    if (!EDIT_TOOL.test(tool) && !shell) return next(e)
+    const command = e.tool === 'Bash' ? e.command : shell && 'command' in e && typeof e.command === 'string' ? e.command : ''
+    const cwd = shell ? await io.session.cwd() : ''
+    const actions = gitActions(command)
+    const quiet = !actions.length && readOnly(command)
+    const since = await sinceNow(io, shell && !quiet)
+    const before = actions.some(a => a.verb === 'commit') ? await io.tree.get() : null
+    const head = before?.top ? await headOf(io, before.root) : ''
+    const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(io, actions), command, head } : null
+    let result: Awaited<ReturnType<typeof next>>
+    try {
+      result = await next(e)
+    } catch (err) {
+      if (pending) await activityLog.finish(io, pending, failAll(pending))
+      if (since.mark) void io.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
+      throw err
+    }
+    if (pending && result.deny) {
+      const ids = pending.ids
+      void activityLog.drop(io, ids)
+    }
+    if (result.deny || (result.isError && !shell)) {
+      if (since.mark) void io.process.run(['rm', '-f', since.mark], { timeoutMs: 3_000 }).catch(() => undefined)
+      return result
+    }
+    if (shell) {
+      const out: Partial<BuiltinToolResults['Bash']> = !result.isError && result.result && typeof result.result === 'object' ? (result.result as Partial<BuiltinToolResults['Bash']>) : {}
+      const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.home()) : []
+      const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
+      if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
+      else void (async () => {
+        const results = pending ? await outcomes(io, pending, !result.isError, out.gitOperation) : []
+        if (pending) await activityLog.finish(io, pending, results)
+        queueReads(reads)
+        schedule(io, { ...job, actions: proven(pending, results) })
+      })()
+      if (deps.follows() && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) io.clock.after(400, () => void io.tree.followCwd())
+    } else {
+      // An edit tool does not change the session's directory, so it is read after the call, where
+      // a failure cannot reach the call. A staged edit leaves the file unchanged until review.
+      const edit = editResultOf(tool, result.result)
+      if (edit && !isStaged(edit))
+        void (async () => {
+          const file = editedFile(edit, await io.session.cwd())
+          if (file) await deps.touched(io, [file], 'orange', deps.shows().writes)
+        })().catch(err => io.ui.toast(`could not show the ${tool} in the tree: ${err instanceof Error ? err.message : String(err)}`))
+    }
+    return result
+  }
+
+  return { afterToolCall, settleBackground }
 }
