@@ -236,6 +236,32 @@ test('watches only git metadata, copies paths, clears search, Home and End', { t
   await ui.unmount()
 })
 
+test('a file named HEAD or index in the project does not sync git; the git paths the session watches do', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const gitdir = '/home/k/gitdirs/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## main\0', numstat: '',
+    dirs: { [root]: [['.git', 'file'], ['HEAD', 'file'], ['docs', 'dir']], [`${root}/docs`]: [['index', 'file']] },
+    files: { [`${root}/.git`]: `gitdir: ${gitdir}\n` },
+  }, ran)
+  on('classic.SessionStart', () => ({}))
+  on('classic.FileChanged', () => ({}))
+  const started = await $.classic.SessionStart({ source: 'startup', cwd: root } as any)
+  expect((started as any).watchPaths).toEqual([`${gitdir}/index`, `${gitdir}/HEAD`])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.advance(3_000)
+  const statuses = () => ran.filter(a => a.includes('status')).length
+  const before = statuses()
+  await $.classic.FileChanged({ file_path: `${root}/HEAD`, event: 'change' } as any)
+  await $.classic.FileChanged({ file_path: `${root}/docs/index`, event: 'change' } as any)
+  await clock.advance(400)
+  expect(statuses()).toBe(before)
+  await $.classic.FileChanged({ file_path: `${gitdir}/HEAD`, event: 'change' } as any)
+  await clock.advance(400)
+  expect(statuses()).toBeGreaterThan(before)
+})
+
 test('sidebar only: no pane in the default layout, and an inline pane closes itself', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

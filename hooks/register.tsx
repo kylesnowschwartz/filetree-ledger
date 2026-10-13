@@ -107,6 +107,8 @@ let dirty: { root: string; files: Record<string, Change> } = { root: '', files: 
 let markId = 0
 let listSeq = 0
 let lastRoot = ''
+// The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
+let watchedGitDir = ''
 let sizeDefault = false
 let showAge = false
 let showHints = true
@@ -1255,6 +1257,7 @@ export const register: Register = (on, options) => {
       })()
     }
     const gd = await gitDir($, posix(e.cwd))
+    watchedGitDir = gd
     return gd ? { ...result, watchPaths: [...(result.watchPaths ?? []), join(gd, 'index'), join(gd, 'HEAD')] } : result
   })
 
@@ -1266,7 +1269,8 @@ export const register: Register = (on, options) => {
 
   on('classic.FileChanged', async ($, e, next) => {
     const result = await next(e)
-    if (/[\\/]\.git[\\/]|[\\/](index|HEAD)$/.test(e.file_path)) $.clock.after(300, () => void sync($, true))
+    const file = posix(e.file_path)
+    if (/\/\.git\//.test(file) || (watchedGitDir !== '' && inside(watchedGitDir, file))) $.clock.after(300, () => void sync($, true))
     return result
   })
 
