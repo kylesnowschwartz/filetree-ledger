@@ -1,0 +1,129 @@
+import type { FileTree, Theme } from '../../types'
+import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
+import { dirname, underAny } from '../paths/posix'
+import type { RowSpec, Seg } from '../rows'
+import { age, BRANCH_ROW, formatSize, type Row, stamp } from '../tree/model'
+
+const ROWS_BUDGET = 80_000
+export const ADD_COLOR = '#98c379'
+export const DEL_COLOR = '#e06c75'
+
+// What drawing one tree row depends on beyond the row itself.
+export type RowContext = {
+  t: FileTree
+  theme: Theme
+  // Line counts and turns of files this session changed, by path.
+  edited: Record<string, string>
+  unicode: boolean
+  width: number
+  now: number
+  showAge: boolean
+  bright: Set<string>
+  dimmed: Set<string>
+  ignored: Set<string>
+  untracked: Set<string>
+}
+
+export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' | 'unicode' | 'width' | 'now' | 'showAge'>): RowContext {
+  return {
+    t,
+    ...o,
+    bright: new Set(t.flashOn ? t.flash : []),
+    dimmed: new Set(t.flashOn ? t.flashDim : []),
+    ignored: new Set(t.ignored),
+    untracked: new Set(t.untrackedDirs),
+  }
+}
+
+// The row the window centres on: the last flashed file while the view follows Claude, else the cursor.
+export function focusOf(t: FileTree, followClaude: boolean): string {
+  return followClaude && t.flashOn ? ([...t.flash].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
+}
+
+export function clean(segs: Seg[]): Seg[] {
+  for (const seg of segs) for (const k of Object.keys(seg) as (keyof Seg)[]) if (seg[k] === undefined) delete seg[k]
+  return segs
+}
+
+// A folder's untracked, modified and deleted file counts.
+export function countSegs(c: [number, number, number] | undefined, theme: Theme): Seg[] {
+  if (!c) return []
+  const out: Seg[] = []
+  if (c[0] > 0) out.push({ t: ` ?:${c[0]}`, c: GIT_COLOR['?'] ?? ADD_COLOR })
+  if (c[1] > 0) out.push({ t: ` M:${c[1]}`, c: GIT_COLOR.M ?? '#e5c07b' })
+  if (c[2] > 0) out.push({ t: ` D:${c[2]}`, c: theme.urgent })
+  return out
+}
+
+export function rowSpec(r: Row, ctx: RowContext): RowSpec {
+  const { t, theme, edited, unicode, width, now, showAge, bright, dimmed, ignored, untracked } = ctx
+  const n = r.node
+  const own = t.git[n.id]
+  const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
+  const isIgnored = !status && underAny(n.id, ignored, t.root)
+  const gitColor = status === 'D' || status === 'U' ? theme.urgent : status ? (GIT_COLOR[status] ?? theme.muted) : undefined
+  const isBright = bright.has(n.id)
+  const isDim = !isBright && dimmed.has(n.id)
+  const tone = t.flashTones[n.id] ?? 'orange'
+  const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
+  const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
+  const loc = t.diff[n.id]
+  const meta = t.showSize
+    ? n.kind === 'dir'
+      ? n.id in t.dirSizes
+        ? formatSize(t.dirSizes[n.id] ?? -1)
+        : '…'
+      : n.kind === 'file' || (n.kind === 'link' && n.size > 0)
+        ? formatSize(n.size)
+        : ''
+    : loc
+      ? ''
+      : n.kind === 'file'
+        ? showAge
+          ? age(n.mtime, now)
+          : stamp(n.mtime)
+        : ''
+  const locText = loc ? `${loc[0] ? ` +${loc[0]}` : ''}${loc[1] ? ` -${loc[1]}` : ''}` : ''
+  const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id], theme) : []
+  const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
+  const countsText = dirCounts.map(c => c.t).join('')
+  const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
+  const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - countsText.length - session.length)
+  const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
+  const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
+  const isRepo = n.kind === 'dir' && n.id === t.top
+  const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
+  const lit = isBright || isDim
+  const left: Seg[] = [
+    { t: '  '.repeat(r.depth) },
+    { t: caret, c: theme.muted },
+    lit ? { t: glyph + ' ', sh: tone, dim: isDim, one: true } : { t: glyph + ' ', c: iconColor },
+    lit ? { t: name, sh: tone, dim: isDim, b: isBright } : { t: name, c: nameColor, b: n.id === t.selected, s: status === 'D' && n.kind !== 'dir' },
+  ]
+  const right: Seg[] = []
+  if (session) right.push({ t: session, c: theme.muted })
+  if (meta) right.push({ t: ` ${meta}`, c: theme.muted })
+  if (loc && loc[0] > 0) right.push({ t: ` +${loc[0]}`, c: ADD_COLOR })
+  if (loc && loc[1] > 0) right.push({ t: ` -${loc[1]}`, c: DEL_COLOR })
+  right.push(...dirCounts)
+  if (badge) right.push({ t: badge, c: status ? gitColor : theme.muted, b: true })
+  return { id: n.id, left: clean(left), right: clean(right) }
+}
+
+// The rows the pane draws: a note for an empty tree, the pinned rows and a gap row, then the window;
+// when every row is drawn, rows past the serialized budget become one note.
+export function rowModel(ctx: RowContext, rowCount: number, pinned: Row[], shown: Row[], nativeScroll: boolean): RowSpec[] {
+  const note = (text: string): RowSpec => ({ id: '', left: [{ t: text, c: ctx.theme.muted }], right: [] })
+  const specs: RowSpec[] = [
+    ...(rowCount === 0 ? [note('empty')] : []),
+    ...pinned.map(r => rowSpec(r, ctx)),
+    ...(pinned.length > 0 ? [note('  ⋮')] : []),
+    ...shown.map(r => rowSpec(r, ctx)),
+  ]
+  if (nativeScroll) {
+    let size = 0
+    const cut = specs.findIndex(r => (size += JSON.stringify(r).length + 1) > ROWS_BUDGET)
+    if (cut >= 0) specs.splice(cut, specs.length - cut, note(`  … ${specs.length - cut} more rows, collapse folders or use search`))
+  }
+  return specs
+}

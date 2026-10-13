@@ -3,8 +3,7 @@ import type { ButtonProps } from './button'
 
 import type { Activity, FileNode, FileTree, Theme } from '../types'
 import { BRANCH_ICON } from './glyphs/git'
-import type { RowSpec, RowsProps, Seg } from './rows'
-import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './glyphs/icons'
+import type { RowsProps } from './rows'
 import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
@@ -16,21 +15,19 @@ import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
 import { keepTop, placeRows, roomFor, scrollBar, scrolledBy, scrolledTo, type View } from './pane/viewport'
+import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, rowContext, rowModel } from './pane/rows'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
 import { createRefresher, detectRepo } from './repo/repo'
 import {
-  age,
   BRANCH_ROW,
   emptyTree,
-  formatSize,
   openDirs,
   dropBelow,
-  stamp,
   visibleRows,
 } from './tree/model'
-import { ancestorsOf, dirname, inside, join, posix, relative, resolve, underAny, useDrives } from './paths/posix'
+import { ancestorsOf, dirname, inside, join, posix, relative, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
@@ -40,9 +37,6 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
 const DOUBLE_MS = 450
-const ROWS_BUDGET = 80_000
-const ADD_COLOR = '#98c379'
-const DEL_COLOR = '#e06c75'
 const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
 const HOME_PRUNE = ['Library', 'AppData', '.Trash']
 const AGE_TICK_MS = 60_000
@@ -107,11 +101,6 @@ function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
 
 async function cwdOf($: EngineInterface): Promise<string> {
   return posix(await $.session.cwd())
-}
-
-function clean(segs: Seg[]): Seg[] {
-  for (const seg of segs) for (const k of Object.keys(seg) as (keyof Seg)[]) if (seg[k] === undefined) delete seg[k]
-  return segs
 }
 
 function faint(hex: string): string {
@@ -595,30 +584,19 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     const live = await activityLog.live(ioFor($), now)
     const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]
-    const bright = new Set(t.flashOn ? t.flash : [])
-    const dimmed = new Set(t.flashOn ? t.flashDim : [])
-    const ignored = new Set(t.ignored)
-    const untracked = new Set(t.untrackedDirs)
-    const width = Math.max(24, e.props.bodyColumns)
+    const ctx = rowContext(t, { theme, edited, unicode, width: Math.max(24, e.props.bodyColumns), now, showAge })
+    const { bright, dimmed } = ctx
     const rows = visibleRows(t)
     const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
     const room = roomFor(rows.length, e.props.scroll?.bodyRows, fixed, nativeScroll)
     const isLit = (id: string) => bright.has(id) || dimmed.has(id)
-    const focus = followClaude && t.flashOn ? ([...t.flash].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
+    const focus = focusOf(t, followClaude)
     const following = followClaude && t.flashOn
     const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
     view = { from, max }
     if (t.showSize) sizer.want(ioFor($), [...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
     const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
-    const countSegs = (c: [number, number, number] | undefined): Seg[] => {
-      if (!c) return []
-      const out: Seg[] = []
-      if (c[0] > 0) out.push({ t: ` ?:${c[0]}`, c: GIT_COLOR['?'] ?? ADD_COLOR })
-      if (c[1] > 0) out.push({ t: ` M:${c[1]}`, c: GIT_COLOR.M ?? '#e5c07b' })
-      if (c[2] > 0) out.push({ t: ` D:${c[2]}`, c: theme.urgent })
-      return out
-    }
-    const rootCounts = t.top ? countSegs(t.counts[t.root]) : []
+    const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
     const buttons = [
       { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
       { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !follow, hint: 'follow the cwd' },
@@ -630,72 +608,7 @@ export const register: Register = (on, options) => {
     ]
     const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
 
-    const rowSpec = (r: (typeof rows)[number]): RowSpec => {
-      const n = r.node
-      const own = t.git[n.id]
-      const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
-      const isIgnored = !status && underAny(n.id, ignored, t.root)
-      const gitColor = status === 'D' || status === 'U' ? theme.urgent : status ? (GIT_COLOR[status] ?? theme.muted) : undefined
-      const isBright = bright.has(n.id)
-      const isDim = !isBright && dimmed.has(n.id)
-      const tone = t.flashTones[n.id] ?? 'orange'
-      const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
-      const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
-      const loc = t.diff[n.id]
-      const meta = t.showSize
-        ? n.kind === 'dir'
-          ? n.id in t.dirSizes
-            ? formatSize(t.dirSizes[n.id] ?? -1)
-            : '…'
-          : n.kind === 'file' || (n.kind === 'link' && n.size > 0)
-            ? formatSize(n.size)
-            : ''
-        : loc
-          ? ''
-          : n.kind === 'file'
-            ? showAge
-              ? age(n.mtime, now)
-              : stamp(n.mtime)
-            : ''
-      const locText = loc ? `${loc[0] ? ` +${loc[0]}` : ''}${loc[1] ? ` -${loc[1]}` : ''}` : ''
-      const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id]) : []
-      const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
-      const countsText = dirCounts.map(c => c.t).join('')
-      const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
-      const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - countsText.length - session.length)
-      const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
-      const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
-      const isRepo = n.kind === 'dir' && n.id === t.top
-      const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
-      const lit = isBright || isDim
-      const left: Seg[] = [
-        { t: '  '.repeat(r.depth) },
-        { t: caret, c: theme.muted },
-        lit ? { t: glyph + ' ', sh: tone, dim: isDim, one: true } : { t: glyph + ' ', c: iconColor },
-        lit ? { t: name, sh: tone, dim: isDim, b: isBright } : { t: name, c: nameColor, b: n.id === t.selected, s: status === 'D' && n.kind !== 'dir' },
-      ]
-      const right: Seg[] = []
-      if (session) right.push({ t: session, c: theme.muted })
-      if (meta) right.push({ t: ` ${meta}`, c: theme.muted })
-      if (loc && loc[0] > 0) right.push({ t: ` +${loc[0]}`, c: ADD_COLOR })
-      if (loc && loc[1] > 0) right.push({ t: ` -${loc[1]}`, c: DEL_COLOR })
-      right.push(...dirCounts)
-      if (badge) right.push({ t: badge, c: status ? gitColor : theme.muted, b: true })
-      return { id: n.id, left: clean(left), right: clean(right) }
-    }
-
-    const note = (text: string): RowSpec => ({ id: '', left: [{ t: text, c: theme.muted }], right: [] })
-    const specs: RowSpec[] = [
-      ...(rows.length === 0 ? [note('empty')] : []),
-      ...pinned.map(rowSpec),
-      ...(pinned.length > 0 ? [note('  ⋮')] : []),
-      ...shown.map(rowSpec),
-    ]
-    if (nativeScroll) {
-      let size = 0
-      const cut = specs.findIndex(r => (size += JSON.stringify(r).length + 1) > ROWS_BUDGET)
-      if (cut >= 0) specs.splice(cut, specs.length - cut, note(`  … ${specs.length - cut} more rows, collapse folders or use search`))
-    }
+    const specs = rowModel(ctx, rows.length, pinned, shown, nativeScroll)
     const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined
 
     const branchRow = () => {
