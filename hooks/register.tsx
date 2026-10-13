@@ -1122,7 +1122,7 @@ export const register: Register = (on, options) => {
     const shell = tool === 'Bash' || tool === 'PowerShell'
     if (e.tool !== 'Edit' && e.tool !== 'Write' && e.tool !== 'NotebookEdit' && !shell) return next(e)
     const command = e.tool === 'Bash' ? e.command : shell && 'command' in e && typeof e.command === 'string' ? e.command : ''
-    const cwd = shell ? await cwdOf($) : ''
+    const cwd = await cwdOf($)
     const actions = gitActions(command)
     const quiet = !actions.length && readOnly(command)
     const since = await sinceNow($, shell && !quiet)
@@ -1159,7 +1159,7 @@ export const register: Register = (on, options) => {
       if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
     } else {
       const edit = editResultOf(tool, result.result)
-      const file = edit && editedFile(edit)
+      const file = edit && editedFile(edit, cwd)
       if (file) void touched($, [file], 'orange', showWrites)
     }
     return result

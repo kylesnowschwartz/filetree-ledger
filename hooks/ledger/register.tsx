@@ -35,9 +35,9 @@ export function badgesFor(stored: unknown): Record<string, string> {
 }
 
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
-async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
+async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult, cwd: string): Promise<void> {
   if (call.deny || call.isError || !e.tool_use_id) return
-  await recordEdit($, e.tool_use_id, authorOf(e.agentId), e, call.result)
+  await recordEdit($, e.tool_use_id, authorOf(e.agentId), e, call.result, cwd)
 }
 
 // Recorded once the subagent started, before any of its edits: a foreground Agent call answers
@@ -48,10 +48,10 @@ async function recordSpawn($: EngineInterface, e: AgentSpawnInput, agentId: stri
   await changeLedger($, l => addSpawn(l, agentId, { id: e.tool_use_id, ...spawnedIn, turn: turnForAuthor(l, author) }))
 }
 
-async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e: ToolCallInput, result: unknown): Promise<void> {
+async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e: ToolCallInput, result: unknown, cwd: string): Promise<void> {
   const edit = editResultOf(String(e.tool), result)
   if (!edit || isStaged(edit)) return
-  const file = editedFile(edit)
+  const file = editedFile(edit, cwd)
   if (!file) return
   const lines = countChange(edit)
   await changeLedger($, l => addEdit(l, { id, turn: turnForAuthor(l, author), author, tool: edit.tool, file, lines }))
@@ -88,8 +88,9 @@ export function registerLedger(on: On): void {
   })
 
   on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
+    const cwd = posix(await $.session.cwd())
     const call = await next(e)
-    void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
+    void noteCall($, e, call, cwd).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
     return call
   })
 

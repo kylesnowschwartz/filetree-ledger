@@ -1,6 +1,6 @@
 import type { BuiltinToolResults } from 'claude-code'
 
-import { posix } from '../tree'
+import { resolve } from '../git'
 
 // An edit tool's result as the ledger reads it; a field the tool left out stays absent.
 export type EditResult =
@@ -26,8 +26,9 @@ export function isStaged(edit: EditResult): boolean {
   return edit.tool !== 'NotebookEdit' && edit.result.staged === true
 }
 
-// The result's path is absolute where the argument may be relative, and the tree's ids are absolute.
-export function editedFile(edit: EditResult): string | undefined {
+// The result spells the path as the call gave it, so a relative one is under the directory the
+// session ran the call in; the tree's ids are absolute.
+export function editedFile(edit: EditResult, cwd: string): string | undefined {
   const path = edit.tool === 'NotebookEdit' ? edit.result.notebook_path : edit.result.filePath
-  return typeof path === 'string' && path !== '' ? posix(path) : undefined
+  return typeof path === 'string' && path !== '' ? resolve(cwd, path) : undefined
 }

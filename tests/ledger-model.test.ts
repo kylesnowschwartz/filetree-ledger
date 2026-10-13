@@ -29,13 +29,16 @@ test('line counts come from the diff the tool applied, not from its arguments', 
   expect(countChange({ tool: 'NotebookEdit', result: { new_source: 'x', old_source: 'y' } })).toBe(null)
 })
 
-test('an edit names its file by the absolute path in the result, and a result without one names none', () => {
-  const edited = editResultOf('Edit', { filePath: '/home/k/proj/src/b.ts', structuredPatch: [] })
-  expect(edited && editedFile(edited)).toBe('/home/k/proj/src/b.ts')
-  const notebook = editResultOf('NotebookEdit', { notebook_path: '/home/k/proj/n.ipynb' })
-  expect(notebook && editedFile(notebook)).toBe('/home/k/proj/n.ipynb')
+test('an edit names its file by the path in the result, a relative one under the session directory, and a result without one names none', () => {
+  const cwd = '/home/k/proj'
+  const edited = editResultOf('Edit', { filePath: '/home/k/other/b.ts', structuredPatch: [] })
+  expect(edited && editedFile(edited, cwd)).toBe('/home/k/other/b.ts')
+  const relative = editResultOf('Write', { type: 'create', filePath: 'notes/rel.txt', content: 'x' })
+  expect(relative && editedFile(relative, cwd)).toBe('/home/k/proj/notes/rel.txt')
+  const notebook = editResultOf('NotebookEdit', { notebook_path: 'n.ipynb' })
+  expect(notebook && editedFile(notebook, cwd)).toBe('/home/k/proj/n.ipynb')
   const unnamed = editResultOf('Write', { type: 'create', content: 'x' })
-  expect(unnamed && editedFile(unnamed)).toBeUndefined()
+  expect(unnamed && editedFile(unnamed, cwd)).toBeUndefined()
   expect(editResultOf('Bash', {})).toBeUndefined()
 })
 

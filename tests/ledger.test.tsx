@@ -11,7 +11,7 @@ function world(on: any, answer: Answer, toasts: string[] = []) {
   mock.env(on, { HOME: '/home/k' })
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   mock.store(on)
-  const dirs: Record<string, [string, 'file' | 'dir'][]> = { [ROOT]: [['src', 'dir'], ['README.md', 'file']], [`${ROOT}/src`]: [['a.ts', 'file'], ['b.ts', 'file']] }
+  const dirs: Record<string, [string, 'file' | 'dir'][]> = { [ROOT]: [['src', 'dir'], ['notes', 'dir'], ['README.md', 'file']], [`${ROOT}/src`]: [['a.ts', 'file'], ['b.ts', 'file']], [`${ROOT}/notes`]: [['rel.txt', 'file']] }
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('session.cwd', () => ({ value: ROOT }))
   on('session.id', () => ({ value: 'test-session' }))
@@ -193,19 +193,22 @@ test('a background agent edit landing turns later keeps its spawn turn, and only
   await pane.unmount()
 })
 
-test('a relative file_path badges the tree node the result names by its absolute filePath', { timeoutMs: 20_000 }, async ($, on) => {
-  const clock = world(on, e => ({ result: { filePath: `${ROOT}/${e.file_path}`, structuredPatch: [hunk(['-a', '+b'])], originalFile: 'a\n' } }))
+test('a relative write badges and lists the file under the session directory', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, builtins)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(70) })
   await clock.settle()
-  await ui.post({ press: `${ROOT}/src` }, { in: 'rows' })
-  await typed($, 'edit b', 't1')
-  await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: 'src/b.ts', old_string: 'a', new_string: 'b' } as any)
+  await ui.post({ press: `${ROOT}/notes` }, { in: 'rows' })
+  await typed($, 'write notes', 't1')
+  await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: 'notes/rel.txt', content: 'a\nb\n' } as any)
   await clock.settle()
   const rows = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[]
-  expect(rows.find(r => r.id === `${ROOT}/src/b.ts`)?.right.map(s => s.t).join('')).toContain(' +1 −1 T1')
+  expect(rows.find(r => r.id === `${ROOT}/notes/rel.txt`)?.right.map(s => s.t).join('')).toContain(' +2 −0 T1')
   await ui.unmount()
+  const pane = await ledgerPane($)
+  expect(await pane.find({ key: `file:${ROOT}/notes/rel.txt` })).toBeDefined()
+  await pane.unmount()
 })
 
 test('a nested subagent edit made while its Agent calls still run has a row to jump to', { timeoutMs: 20_000 }, async ($, on) => {

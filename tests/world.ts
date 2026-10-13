@@ -118,7 +118,7 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     }
     return ok('')
   })
-  // An edit tool's result names its file by the absolute path it was given.
+  // An edit tool's result names its file by the path it was given, relative or absolute, as the engine's does.
   const answer = (e: any) =>
     e.tool === 'NotebookEdit' ? { result: { notebook_path: e.notebook_path } } : e.tool === 'Edit' || e.tool === 'Write' ? { result: { filePath: e.file_path } } : { result: { stdout: '', stderr: '' } }
   on('tool.call', (_$: any, e: any) => (w.tool?.(e) ?? answer(e)) as any)

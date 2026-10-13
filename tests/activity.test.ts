@@ -34,12 +34,11 @@ test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20
   await ui.unmount()
 })
 
-test('an edit given a relative file_path refreshes git and lists the folder of the absolute path its result names', { timeoutMs: 20_000 }, async ($, on) => {
+test('an edit whose result names a relative path refreshes git and lists that file under the session directory', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
     os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main\0 M src/a.ts\0', numstat: '3\t1\tsrc/a.ts\0',
-    tool: e => ({ result: { filePath: `${root}/${e.file_path}`, oldString: 'a', newString: 'b', structuredPatch: [] } }),
   }, ran)
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
