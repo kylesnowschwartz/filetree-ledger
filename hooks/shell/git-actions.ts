@@ -1,4 +1,4 @@
-import { ICON } from '../git'
+import { ICON } from '../glyphs/git'
 import { segments, stripGlobals } from './segments'
 
 export type GitAction = {

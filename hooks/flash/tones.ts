@@ -1,17 +1,3 @@
-export const ICON = {
-  commit: { nerd: '\u{f417}', plain: '●' },
-  push: { nerd: '\u{f0552}', plain: '↑' },
-  pull: { nerd: '\u{f0553}', plain: '↓' },
-  branch: { nerd: '\u{f418}', plain: '⑂' },
-  merge: { nerd: '\u{f419}', plain: '⑃' },
-  pr: { nerd: '\u{f407}', plain: '⇄' },
-  github: { nerd: '\u{f408}', plain: '◎' },
-  stash: { nerd: '\u{f01bc}', plain: '≡' },
-  undo: { nerd: '\u{f054c}', plain: '↶' },
-  tag: { nerd: '\u{f412}', plain: '⌖' },
-  git: { nerd: '\u{e702}', plain: '±' },
-}
-
 export const TONES: Record<string, { bright: string[]; dim: string[]; solid: string }> = {
   orange: { bright: ['#f97316', '#fb923c', '#fdba74', '#ffedd5'], dim: ['#8a4316', '#a3562a', '#bd7444', '#d29267'], solid: '#f97316' },
   green: { bright: ['#22c55e', '#4ade80', '#86efac', '#dcfce7'], dim: ['#14532d', '#166534', '#2f7a47', '#4f9a66'], solid: '#4ade80' },
@@ -22,5 +8,5 @@ export const TONES: Record<string, { bright: string[]; dim: string[]; solid: str
   red: { bright: ['#ef4444', '#f87171', '#fca5a5', '#fee2e2'], dim: ['#7f1d1d', '#991b1b', '#b54040', '#c96a6a'], solid: '#f87171' },
 }
 
-export const BRANCH_ICON = ICON.branch
-
+// The tones the rows module shimmers a flashed row with.
+export const SHIMMER = Object.fromEntries(Object.entries(TONES).map(([k, v]) => [k, { bright: v.bright, dim: v.dim }]))
