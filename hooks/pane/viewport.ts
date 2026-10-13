@@ -62,3 +62,11 @@ export function keepTop(cur: FileTree, expanded: string[], followClaude: boolean
   const at = top ? visibleRows({ ...cur, expanded }).findIndex(r => r.node.id === top) : -1
   return at < 0 ? {} : { scroll: at }
 }
+
+// What the pane's render and input handlers share between calls: the placed window, whether the
+// engine scrolls the body, the header button under the pointer, and the last row press.
+export type Viewport = { view: View; nativeScroll: boolean; hovered: string; lastPress: { key: string; at: number } }
+
+export function createViewport(): Viewport {
+  return { view: { from: 0, max: 0 }, nativeScroll: false, hovered: '', lastPress: { key: '', at: 0 } }
+}

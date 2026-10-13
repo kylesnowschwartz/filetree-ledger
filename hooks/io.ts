@@ -1,4 +1,4 @@
-import type { FsEntry, FsStat, ProcessRunInit, ProcessRunResult, Timer } from 'claude-code'
+import type { FsEntry, FsStat, ProcessRunInit, ProcessRunResult, Timer, UiCopyArgs, UiCopyResult } from 'claude-code'
 
 import type { Activity, FileTree, Theme } from '../types'
 
@@ -20,6 +20,9 @@ export type Io = {
   }
   ui: {
     toast(text: string): void
+    copy(args: UiCopyArgs): Promise<UiCopyResult>
+    // Draws the pane again.
+    redraw(): void
     shortPath(path: string): string
   }
   activity: {

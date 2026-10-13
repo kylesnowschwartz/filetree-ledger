@@ -11,7 +11,8 @@ import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
-import { keepTop, scrolledBy, scrolledTo, type View } from './pane/viewport'
+import { createViewport, keepTop } from './pane/viewport'
+import { createPaneInput, type PaneActions } from './pane/input'
 import { type PaneInput, renderPane } from './pane/view'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
@@ -21,7 +22,6 @@ import {
   emptyTree,
   openDirs,
   dropBelow,
-  visibleRows,
 } from './tree/model'
 import { ancestorsOf, dirname, inside, join, posix, resolve, useDrives } from './paths/posix'
 
@@ -32,13 +32,11 @@ const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 // here so a change to it redraws the badges, and hands the value to the ledger to interpret.
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
-const DOUBLE_MS = 450
 const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
 const HOME_PRUNE = ['Library', 'AppData', '.Trash']
 const AGE_TICK_MS = 60_000
 
 let ageTick: Timer | null = null
-let lastPress = { key: '', at: 0 }
 let noNerd = false
 let glyphSetting = 'auto'
 let openWithSetting = ''
@@ -47,9 +45,6 @@ let followClaude = true
 let showReads = true
 let showWrites = true
 let pointer = true
-let hovered = ''
-let view: View = { from: 0, max: 0 }
-let nativeScroll = false
 let lastSync = 0
 let noDock = false
 let home = ''
@@ -62,13 +57,15 @@ let showAge = false
 let showHints = true
 const lister = createLister()
 const refresher = createRefresher()
-const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, followClaude, view.from))
+const viewport = createViewport()
+const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, followClaude, viewport.view.from))
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
 const opener = createOpener({ previewer, openWith: () => openWithSetting })
+const paneInput = createPaneInput({ lister, previewer, opener, viewport, pane: PANE })
 const scanner = createScanner({
   lister,
   refresher,
@@ -119,6 +116,10 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
   await update($, ACTIVITY, cur => fn(cur ?? []).slice(-6))
 }
 
+function paneActionsFor($: EngineInterface): PaneActions {
+  return { pressHeader: id => pressHeader($, id), sync: () => sync($), openNode: n => openNode($, n) }
+}
+
 function ioFor($: EngineInterface): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), read: path => $.fs.read(path), exists: path => exists($, path) },
@@ -130,7 +131,7 @@ function ioFor($: EngineInterface): Io {
         await $.state.set(THEME, theme)
       },
     },
-    ui: { toast: text => $.ui.toast(text), shortPath },
+    ui: { toast: text => $.ui.toast(text), copy: args => $.ui.copy(args), redraw: () => $.ui.invalidate('ui.render'), shortPath },
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
     env: { tmpDir: () => $.env.get('TMPDIR'), home: () => $.env.get('HOME') },
     os: () => osName($),
@@ -202,13 +203,6 @@ async function sync($: EngineInterface, force = false): Promise<void> {
   if (t.top) await refresher.refresh(ioFor($))
 }
 
-async function copyPath($: EngineInterface, id: string, absolute: boolean, surface?: string): Promise<void> {
-  const t = await get($)
-  const text = !absolute && id !== t.root && inside(t.root, id) ? id.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : id
-  const done = await $.ui.copy({ text, ...(surface ? { surface: surface as 'terminal' } : {}) })
-  $.ui.toast(done.isCopied ? `Copied ${text}` : 'Could not copy the path')
-}
-
 async function exists($: EngineInterface, path: string): Promise<boolean> {
   try {
     await $.fs.stat(path)
@@ -246,26 +240,6 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-async function toggle($: EngineInterface, n: FileNode): Promise<void> {
-  if (n.kind === 'dir' && !(await get($)).expanded.includes(n.id)) await lister.loadDirs(ioFor($), [n.id])
-  await patch($, t => {
-    const open = new Set(t.expanded)
-    if (n.kind === 'dir') open.has(n.id) ? open.delete(n.id) : open.add(n.id)
-    return { expanded: [...open], cursor: n.id, selected: n.kind === 'dir' ? t.selected : n.id }
-  })
-}
-
-async function press($: EngineInterface, n: FileNode): Promise<void> {
-  const now = await $.clock.now()
-  const isDouble = lastPress.key === n.id && now - lastPress.at < DOUBLE_MS
-  lastPress = { key: isDouble ? '' : n.id, at: now }
-  if (!isDouble) {
-    await toggle($, n)
-    return
-  }
-  await openNode($, n)
 }
 
 async function openNode($: EngineInterface, n: FileNode): Promise<void> {
@@ -378,68 +352,7 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  on('ui.message', async ($, e, next) => {
-    if (e.requestId === PANE && e.element.startsWith('button-') && e.data && typeof e.data === 'object') {
-      const id = e.element.slice('button-'.length)
-      const data = e.data as { over?: unknown; press?: unknown }
-      if (data.press) await pressHeader($, id)
-      else if (data.over === true || hovered === id) {
-        hovered = data.over === true ? id : ''
-        void $.ui.invalidate('ui.render')
-      }
-      return {}
-    }
-    if (e.requestId !== PANE || e.element !== 'rows' || !e.data || typeof e.data !== 'object') return next(e)
-    const data = e.data as { press?: unknown; key?: unknown; ctrl?: unknown; shift?: unknown; scrollTo?: unknown; copy?: unknown }
-    void sync($)
-    const t = await get($)
-    if (typeof data.copy === 'string') {
-      await copyPath($, data.copy, Boolean(data.shift), e.surface)
-      return {}
-    }
-    if (typeof data.scrollTo === 'number') {
-      const to = scrolledTo(view, data.scrollTo)
-      if (to !== t.scroll) await patch($, () => ({ scroll: to }))
-      return {}
-    }
-    if (typeof data.press === 'string') {
-      const n = t.nodes.find(x => x.id === data.press)
-      if (!n) return {}
-      if (t.scroll === null) await patch($, () => ({ scroll: view.from }))
-      if (data.ctrl || data.shift) await openNode($, n)
-      else await press($, n)
-      return {}
-    }
-    if (typeof data.key !== 'string') return {}
-    if (t.preview) {
-      const page = Math.max(1, previewer.rows() - 2)
-      const by: Record<string, number> = { up: -1, k: -1, down: 1, j: 1, pageup: -page, pagedown: page, home: -Infinity, end: Infinity }
-      if (data.key === 'left' || data.key === 'h') await previewer.close(ioFor($))
-      else if (data.key in by) await previewer.scroll(ioFor($), by[data.key] ?? 0)
-      return {}
-    }
-    const rows = visibleRows(t)
-    const at = rows.findIndex(r => r.node.id === t.cursor)
-    const cur = rows[at]?.node
-    const move = (d: number) => {
-      const target = rows[Math.max(0, Math.min(rows.length - 1, (at < 0 ? 0 : at) + d))]
-      return target ? patch($, () => ({ cursor: target.node.id, scroll: null })) : Promise.resolve()
-    }
-    if (data.key === 'up' || data.key === 'k') await move(-1)
-    else if (data.key === 'down' || data.key === 'j') await move(1)
-    else if (data.key === 'pageup') await move(-10)
-    else if (data.key === 'pagedown') await move(10)
-    else if (data.key === 'home') await move(-rows.length)
-    else if (data.key === 'end') await move(rows.length)
-    else if (cur && (data.key === 'y' || data.key === 'Y')) await copyPath($, cur.id, data.key === 'Y' || Boolean(data.shift), e.surface)
-    else if (cur && (data.key === 'right' || data.key === 'l') && cur.kind === 'dir' && !t.expanded.includes(cur.id)) await toggle($, cur)
-    else if (cur && (data.key === 'left' || data.key === 'h')) {
-      if (cur.kind === 'dir' && t.expanded.includes(cur.id)) await toggle($, cur)
-      else if (cur.parent !== t.root) await patch($, () => ({ cursor: cur.parent }))
-    } else if (cur && data.key === 'return') await (cur.kind !== 'dir' ? openNode($, cur) : toggle($, cur))
-    else if (cur && (data.key === ' ' || data.key === 'space')) await (cur.kind !== 'dir' && (await osName($)) === 'darwin' ? opener.quickLook(ioFor($), cur.id) : toggle($, cur))
-    return {}
-  })
+  on('ui.message', async ($, e, next) => paneInput.onMessage(ioFor($), paneActionsFor($), e, next))
 
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
@@ -475,17 +388,7 @@ export const register: Register = (on, options) => {
     return result
   })
 
-  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    if (nativeScroll) return next(e)
-    const t = await get($)
-    if (t.preview) {
-      await previewer.scroll(ioFor($), Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
-      return {}
-    }
-    const to = scrolledBy(view, t.scroll, e.by)
-    if (to !== t.scroll) await patch($, () => ({ scroll: to }))
-    return {}
-  })
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => paneInput.onScroll(ioFor($), e, next))
 
   on('prompt.submit', async ($, e, next) => {
     void scanner.settleBackground(ioFor($), e.text)
@@ -538,7 +441,7 @@ export const register: Register = (on, options) => {
     const edited = badgesFor((await $.state.get(LEDGER)).value)
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
     // there it draws every row and lets the engine scroll the body.
-    nativeScroll = e.surface === 'desktop'
+    viewport.nativeScroll = e.surface === 'desktop'
     const input: PaneInput = {
       t,
       theme,
@@ -547,8 +450,8 @@ export const register: Register = (on, options) => {
       surface: e.surface,
       bodyColumns: e.props.bodyColumns,
       bodyRows: e.props.scroll?.bodyRows,
-      hovered,
-      nativeScroll,
+      hovered: viewport.hovered,
+      nativeScroll: viewport.nativeScroll,
       followClaude,
       follow,
       showHints,
@@ -562,10 +465,10 @@ export const register: Register = (on, options) => {
       onClosePreview: () => void previewer.close(ioFor($)),
       wantSizes: dirs => sizer.want(ioFor($), dirs),
       onPlaced: placed => {
-        view = placed
+        viewport.view = placed
       },
     }
-    if (t.preview) return renderPane(el, input, { preview: await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, nativeScroll) })
+    if (t.preview) return renderPane(el, input, { preview: await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, viewport.nativeScroll) })
     const now = await $.clock.now()
     return renderPane(el, input, { now, live: await activityLog.live(ioFor($), now) })
   })
