@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { paneProps, type Ran, shimmer, texts, world } from './world'
+import { paneProps, type Ran, shimmer, texts, type World, world } from './world'
 
 test('macOS app: every header button and the search box work on the desktop surface', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
@@ -331,3 +331,25 @@ for (const hints of ['on', 'off'] as const) {
     await ui.unmount()
   })
 }
+
+test('the branch row says clean when the repo has no changed files and no changed lines, and shows the totals otherwise', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/repo'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main\0', numstat: '' }
+  const clock = world(on, w, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const pane = async () => JSON.stringify(await ui.drawn())
+  expect(await pane()).toContain('"main"')
+  expect(await pane()).toContain('" clean"')
+  w.status = '## main\0 M src/a.ts\0'
+  w.numstat = '3\t1\tsrc/a.ts\0'
+  await ui.press({ key: 'refresh' })
+  await clock.settle()
+  const dirty = await pane()
+  expect(dirty).not.toContain('" clean"')
+  expect(dirty).toContain('" +3"')
+  expect(dirty).toContain('" M:1"')
+  await ui.unmount()
+})
