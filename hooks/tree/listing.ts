@@ -1,6 +1,6 @@
 import type { FileNode } from '../../types'
 import type { Io } from '../io'
-import { join } from '../paths/posix'
+import { ancestorsOf, join } from '../paths/posix'
 import { replaceChildren, toNodes } from './model'
 
 export function createLister() {
@@ -51,5 +51,26 @@ export function createLister() {
     return listed
   }
 
-  return { list, loadDirs }
+  async function revealPaths(io: Io, paths: string[]): Promise<void> {
+    const tried = new Set<string>()
+    for (let pass = 0; pass < 32; pass++) {
+      const t = await io.tree.get()
+      const loaded = new Set(t.nodes.filter(n => n.loaded).map(n => n.id))
+      if (t.nodes.some(n => n.parent === t.root)) loaded.add(t.root)
+      const need = new Set<string>()
+      for (const p of paths) {
+        for (const dir of [t.root, ...ancestorsOf(p, t.root).reverse()]) {
+          if (!loaded.has(dir)) {
+            if (!tried.has(dir)) need.add(dir)
+            break
+          }
+        }
+      }
+      if (need.size === 0) return
+      for (const dir of need) tried.add(dir)
+      await loadDirs(io, [...need])
+    }
+  }
+
+  return { list, loadDirs, revealPaths }
 }

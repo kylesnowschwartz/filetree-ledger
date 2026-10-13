@@ -13,7 +13,7 @@ import { createActivityLog, type Outcome } from './activity/log'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
-import { createRefresher, detectRepo, git } from './repo/repo'
+import { createRefresher, detectRepo, git, gitPaths } from './repo/repo'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
@@ -21,16 +21,17 @@ import {
   DEFAULT_THEME,
   emptyTree,
   formatSize,
+  openDirs,
   parseTheme,
   dropBelow,
   stamp,
   visibleRows,
 } from './tree/model'
-import { type Change, mapper } from './repo/parse'
+import type { Change } from './repo/parse'
 import { type GitAction, gitActions } from './shell/git-actions'
 import { readOnly, readTargets } from './shell/reads'
 import { chainOf } from './shell/segments'
-import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, underAny, useDrives } from './paths/posix'
+import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, rootOfDisk, underAny, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
@@ -172,27 +173,6 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   await refresher.refresh(ioFor($))
 }
 
-async function revealPaths($: EngineInterface, paths: string[]): Promise<void> {
-  const tried = new Set<string>()
-  for (let pass = 0; pass < 32; pass++) {
-    const t = await get($)
-    const loaded = new Set(t.nodes.filter(n => n.loaded).map(n => n.id))
-    if (t.nodes.some(n => n.parent === t.root)) loaded.add(t.root)
-    const need = new Set<string>()
-    for (const p of paths) {
-      for (const dir of [t.root, ...ancestorsOf(p, t.root).reverse()]) {
-        if (!loaded.has(dir)) {
-          if (!tried.has(dir)) need.add(dir)
-          break
-        }
-      }
-    }
-    if (need.size === 0) return
-    for (const dir of need) tried.add(dir)
-    await lister.loadDirs(ioFor($), [...need])
-  }
-}
-
 function pruneArgs(root: string, ignored: string[] = []): string[] {
   const names = broad(root) ? [...PRUNE, ...HOME_PRUNE] : PRUNE
   return ['(', ...names.flatMap((name, i) => (i === 0 ? ['-name', name] : ['-o', '-name', name])), ...ignored.flatMap(p => ['-o', '-path', p]), ')', '-prune', '-o']
@@ -213,10 +193,6 @@ async function newer($: EngineInterface, paths: string[], sinceMs: number): Prom
 
 function broad(root: string): boolean {
   return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
-}
-
-function rootOfDisk(root: string): boolean {
-  return root === '/' || /^[A-Za-z]:\/$/.test(root)
 }
 
 async function changedSince($: EngineInterface, root: string, since: Since, depth: number, ignored: string[] = []): Promise<string[]> {
@@ -317,20 +293,15 @@ function wantSizes($: EngineInterface, dirs: string[]): void {
   pumpSizes($)
 }
 
-async function staleSizes($: EngineInterface, paths?: string[]): Promise<void> {
+async function staleSizes(io: Pick<Io, 'tree'>, paths?: string[]): Promise<void> {
   sizeEpoch += 1
   sizeQueue = []
-  await patch($, cur => {
+  await io.tree.patch(cur => {
     if (!paths) return { dirSizes: {} }
     const keep: Record<string, number> = {}
     for (const [dir, bytes] of Object.entries(cur.dirSizes)) if (!paths.some(p => inside(dir, p))) keep[dir] = bytes
     return { dirSizes: keep }
   })
-}
-
-function openDirs(t: FileTree): string[] {
-  const open = new Set(t.expanded)
-  return t.nodes.filter(n => n.kind === 'dir' && n.loaded && open.has(n.id)).map(n => n.id)
 }
 
 function keepTop(cur: FileTree, expanded: string[]): Partial<FileTree> {
@@ -416,18 +387,6 @@ async function settleBackground($: EngineInterface, text: string): Promise<void>
   }
 }
 
-async function gitPaths($: EngineInterface, root: string, prefix: string, committed: boolean): Promise<string[]> {
-  const map = mapper(root, prefix)
-  try {
-    const run = committed
-      ? await git(ioFor($), root, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', 'HEAD'], 5_000)
-      : await git(ioFor($), root, ['diff', '--cached', '--name-only', '-z'], 5_000)
-    return run.exitCode === 0 ? run.stdout.split('\0').filter(Boolean).flatMap(rel => map(rel) ?? []) : []
-  } catch {
-    return []
-  }
-}
-
 async function gitDir($: EngineInterface, cwd: string): Promise<string> {
   for (let dir = cwd, i = 0; i < 64; i++) {
     try {
@@ -491,7 +450,7 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
   if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(ioFor($))
   if (writes) {
     searchIndex = null
-    await staleSizes($)
+    await staleSizes(ioFor($))
   }
   const fresh = await get($)
   const ignored = new Set(fresh.ignored)
@@ -501,7 +460,7 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
       ? await changedInRepo($, t.root, since, before, fresh.ignored)
       : { hits: since.os === 'win32' ? [] : await changedSince($, t.root, since, NO_REPO_DEPTH), gone: [] }
     const hits = found.hits.filter(x => inside(t.root, x) && !underAny(x, ignored, t.root)).slice(0, FIND_LIMIT)
-    await revealPaths($, hits)
+    await lister.revealPaths(ioFor($), hits)
     const loaded = await get($)
     const dirs = [...new Set([loaded.root, ...openDirs(loaded), ...hits.map(dirname), ...found.gone.map(dirname)])].filter(d => inside(loaded.root, d))
     const listed = await lister.loadDirs(ioFor($), dirs)
@@ -522,7 +481,7 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
       if (r !== t.root && inside(t.root, r) && !underAny(r, ignored, t.root) && (await exists($, r))) found.push(r)
     }
     if (found.length) {
-      await revealPaths($, found)
+      await lister.revealPaths(ioFor($), found)
       const shown = new Set((await get($)).nodes.map(n => n.id))
       for (const r of found) if (shown.has(r) && !tones[r]) tones[r] = 'purple'
     }
@@ -531,8 +490,8 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
     const final = await get($)
     const committed = actions.some(a => a.verb === 'commit')
     if ((committed || actions.some(a => a.verb === 'add')) && final.top) {
-      const paths = (await gitPaths($, final.root, final.prefix, committed)).filter(x => !underAny(x, ignored, final.root)).slice(0, READ_REVEAL_LIMIT)
-      await revealPaths($, paths)
+      const paths = (await gitPaths(ioFor($), final.root, final.prefix, committed)).filter(x => !underAny(x, ignored, final.root)).slice(0, READ_REVEAL_LIMIT)
+      await lister.revealPaths(ioFor($), paths)
       const shown = new Set((await get($)).nodes.map(n => n.id))
       for (const x of paths) if (shown.has(x)) tones[x] = 'green'
     }
@@ -574,11 +533,11 @@ async function touched($: EngineInterface, paths: string[], tone: string, show: 
   if (within.length === 0) return
   if (tone !== 'purple') {
     searchIndex = null
-    await staleSizes($, within)
-    await revealPaths($, within.map(dirname))
+    await staleSizes(ioFor($), within)
+    await lister.revealPaths(ioFor($), within.map(dirname))
     await lister.loadDirs(ioFor($), [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
     await refresher.refresh(ioFor($))
-  } else await revealPaths($, within)
+  } else await lister.revealPaths(ioFor($), within)
   if (!show) return
   const tones: Record<string, string> = {}
   for (const p of within) tones[p] = tone
@@ -587,7 +546,7 @@ async function touched($: EngineInterface, paths: string[], tone: string, show: 
 
 async function reveal($: EngineInterface, paths: string[]): Promise<void> {
   if (await followCwd($)) return
-  await revealPaths($, paths)
+  await lister.revealPaths(ioFor($), paths)
   await patch($, cur => {
     const open = new Set(cur.expanded)
     for (const p of paths) for (const a of ancestorsOf(p, cur.root)) open.add(a)
@@ -650,7 +609,7 @@ async function search($: EngineInterface, query: string): Promise<string[]> {
   const t = await get($)
   const hits = (await indexPaths($, t)).filter(p => relative(t.root, p).toLowerCase().includes(q)).slice(0, SEARCH_REVEAL_LIMIT)
   if ((await get($)).query !== query) return []
-  await revealPaths($, hits)
+  await lister.revealPaths(ioFor($), hits)
   const shown = await get($)
   const ids = new Set(shown.nodes.map(n => n.id))
   const stale = [...new Set(hits.filter(p => !ids.has(p)).map(dirname))].filter(d => inside(shown.root, d))
@@ -836,7 +795,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
     searchIndex = null
-    await staleSizes($)
+    await staleSizes(ioFor($))
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))

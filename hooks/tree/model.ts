@@ -59,6 +59,11 @@ export function parseTheme(toml: string): Theme {
   }
 }
 
+export function openDirs(t: FileTree): string[] {
+  const open = new Set(t.expanded)
+  return t.nodes.filter(n => n.kind === 'dir' && n.loaded && open.has(n.id)).map(n => n.id)
+}
+
 export function dropBelow(nodes: FileNode[], dirs: string[]): FileNode[] {
   if (dirs.length === 0) return nodes
   const under = (id: string) => dirs.some(d => id !== d && inside(d, id))

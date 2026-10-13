@@ -1,6 +1,6 @@
 import type { Io } from '../io'
 import { join } from '../paths/posix'
-import { type Change, parseGit, parseNumstat, rollCounts, rollUp } from './parse'
+import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './parse'
 
 export async function git(io: Pick<Io, 'process'>, cwd: string, args: string[], timeoutMs = 20_000) {
   return io.process.run(['git', '--no-optional-locks', '-C', cwd, ...args], { timeoutMs, env: { GIT_OPTIONAL_LOCKS: '0' } })
@@ -20,6 +20,18 @@ export async function detectRepo(io: Pick<Io, 'process' | 'tree'>): Promise<void
     top = ''
   }
   await io.tree.patch(cur => (cur.root === t.root ? { top, prefix } : {}))
+}
+
+export async function gitPaths(io: Pick<Io, 'process'>, root: string, prefix: string, committed: boolean): Promise<string[]> {
+  const map = mapper(root, prefix)
+  try {
+    const run = committed
+      ? await git(io, root, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', 'HEAD'], 5_000)
+      : await git(io, root, ['diff', '--cached', '--name-only', '-z'], 5_000)
+    return run.exitCode === 0 ? run.stdout.split('\0').filter(Boolean).flatMap(rel => map(rel) ?? []) : []
+  } catch {
+    return []
+  }
 }
 
 export function createRefresher() {

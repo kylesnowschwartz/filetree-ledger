@@ -45,6 +45,10 @@ export function underAny(id: string, set: Set<string>, root: string): boolean {
   return false
 }
 
+export function rootOfDisk(root: string): boolean {
+  return root === '/' || /^[A-Za-z]:\/$/.test(root)
+}
+
 export function ancestorsOf(id: string, root: string): string[] {
   const out: string[] = []
   if (!root) return out
