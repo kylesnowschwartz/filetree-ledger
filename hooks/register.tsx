@@ -11,6 +11,7 @@ import { SHIMMER, TONES } from './flash/tones'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
+import { createRefresher, detectRepo, git } from './repo/repo'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
@@ -22,7 +23,7 @@ import {
   stamp,
   visibleRows,
 } from './tree/model'
-import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './repo/parse'
+import { type Change, mapper } from './repo/parse'
 import { type GitAction, gitActions } from './shell/git-actions'
 import { readOnly, readTargets } from './shell/reads'
 import { chainOf } from './shell/segments'
@@ -71,8 +72,6 @@ let follow = true
 let followClaude = true
 let scanning: Promise<void> | null = null
 let scanJobs: Job[] = []
-let gitRun: Promise<void> | null = null
-let gitNext: Promise<void> | null = null
 let queuedReads: string[] = []
 let showReads = true
 let showWrites = true
@@ -86,7 +85,6 @@ let lastSync = 0
 let noDock = false
 let home = ''
 let platform: Promise<'linux' | 'darwin' | 'win32'> | null = null
-let dirty: { root: string; files: Record<string, Change> } = { root: '', files: {} }
 let markId = 0
 let lastRoot = ''
 // The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
@@ -100,6 +98,7 @@ let sizeQueue: string[] = []
 const sizing = new Set<string>()
 const background = new Map<string, Background>()
 const lister = createLister()
+const refresher = createRefresher()
 
 function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
   platform ??= (async () => {
@@ -151,79 +150,10 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
 function ioFor($: EngineInterface): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), exists: path => exists($, path) },
+    process: { run: (argv, init) => $.process.run(argv, init) },
     ui: { toast: text => $.ui.toast(text), shortPath },
     tree: { get: () => get($), patch: fn => patch($, fn) },
   }
-}
-
-async function git($: EngineInterface, cwd: string, args: string[], timeoutMs = 20_000) {
-  return $.process.run(['git', '--no-optional-locks', '-C', cwd, ...args], { timeoutMs, env: { GIT_OPTIONAL_LOCKS: '0' } })
-}
-
-async function detectRepo($: EngineInterface): Promise<void> {
-  const t = await get($)
-  if (!t.root) return
-  let top = ''
-  let prefix = ''
-  try {
-    const run = await git($, t.root, ['rev-parse', '--show-prefix', '--show-toplevel'], 5_000)
-    const [p = '', tl = ''] = run.exitCode === 0 ? run.stdout.split('\n') : []
-    prefix = p.trim()
-    top = tl.trim()
-  } catch {
-    top = ''
-  }
-  await patch($, cur => (cur.root === t.root ? { top, prefix } : {}))
-}
-
-async function readGit($: EngineInterface): Promise<void> {
-  const t = await get($)
-  if (!t.root || !t.top) return
-  const root = t.root
-  try {
-    const status = await git($, root, ['status', '--porcelain=v1', '-b', '-z', '--ignored=traditional', '--untracked-files=normal', '--', '.'])
-    if (status.exitCode !== 0) return
-    const parsed = parseGit(status.stdout, root, t.prefix)
-    const diff: Record<string, [number, number]> = {}
-    const head = await git($, root, ['diff', 'HEAD', '--numstat', '-z', '--', '.'])
-    if (head.exitCode === 0) parseNumstat(head.stdout, root, t.prefix, diff)
-    const files = { ...parsed.files }
-    if (parsed.untrackedDirs.length) {
-      const others = await git($, root, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...parsed.untrackedDirs.map(d => d.slice(root.length + 1) || '.')])
-      if (others.exitCode === 0) for (const rel of others.stdout.split('\0').filter(Boolean)) files[join(root, rel)] = 'new'
-    }
-    for (const path of Object.keys(diff)) if (files[path] === 'new') delete diff[path]
-    dirty = { root, files }
-    await patch($, cur =>
-      cur.root === root
-        ? {
-            git: parsed.git,
-            ignored: parsed.ignored,
-            untrackedDirs: parsed.untrackedDirs,
-            branch: parsed.branch,
-            counts: rollCounts(files, root),
-            diff: rollUp(diff, root),
-          }
-        : {},
-    )
-  } catch {
-    return
-  }
-}
-
-function refreshGit($: EngineInterface): Promise<void> {
-  if (!gitRun) {
-    gitRun = readGit($).finally(() => {
-      gitRun = null
-    })
-    return gitRun
-  }
-  const rerun = () => {
-    gitNext = null
-    return refreshGit($)
-  }
-  gitNext ??= gitRun.then(rerun, rerun)
-  return gitNext
 }
 
 async function reset($: EngineInterface, root: string, focus = false): Promise<void> {
@@ -240,8 +170,8 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
   else if (!noDock) await $.ui.open({ id: PANE, title })
   await lister.loadDirs(ioFor($), [root])
-  await detectRepo($)
-  await refreshGit($)
+  await detectRepo(ioFor($))
+  await refresher.refresh(ioFor($))
 }
 
 async function revealPaths($: EngineInterface, paths: string[]): Promise<void> {
@@ -304,8 +234,9 @@ async function changedSince($: EngineInterface, root: string, since: Since, dept
 
 async function changedInRepo($: EngineInterface, root: string, since: Since, before: Record<string, Change>, ignored: string[]): Promise<{ hits: string[]; gone: string[] }> {
   if (since.os !== 'win32') return { hits: await changedSince($, root, since, 0, ignored), gone: [] }
-  if (dirty.root !== root) return { hits: [], gone: [] }
-  const entries = Object.entries(dirty.files)
+  const files = refresher.changesIn(root)
+  if (!files) return { hits: [], gone: [] }
+  const entries = Object.entries(files)
   const gone = entries.filter(([p, c]) => c === 'del' && before[p] !== 'del').map(([p]) => p)
   const live = entries.filter(([, c]) => c !== 'del').map(([p]) => p)
   return { hits: await newer($, live.slice(0, 4_000), since.ms), gone }
@@ -505,7 +436,7 @@ async function startGit($: EngineInterface, actions: GitAction[]): Promise<numbe
 
 async function headOf($: EngineInterface, cwd: string): Promise<string> {
   try {
-    const run = await git($, cwd, ['rev-parse', 'HEAD'], 5_000)
+    const run = await git(ioFor($), cwd, ['rev-parse', 'HEAD'], 5_000)
     return run.exitCode === 0 ? run.stdout.trim() : ''
   } catch {
     return ''
@@ -572,8 +503,8 @@ async function gitPaths($: EngineInterface, root: string, prefix: string, commit
   const map = mapper(root, prefix)
   try {
     const run = committed
-      ? await git($, root, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', 'HEAD'], 5_000)
-      : await git($, root, ['diff', '--cached', '--name-only', '-z'], 5_000)
+      ? await git(ioFor($), root, ['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', '-z', 'HEAD'], 5_000)
+      : await git(ioFor($), root, ['diff', '--cached', '--name-only', '-z'], 5_000)
     return run.exitCode === 0 ? run.stdout.split('\0').filter(Boolean).flatMap(rel => map(rel) ?? []) : []
   } catch {
     return []
@@ -607,7 +538,7 @@ async function sync($: EngineInterface, force = false): Promise<void> {
   const t = await get($)
   if (!t.root) return
   await lister.loadDirs(ioFor($), [t.root, ...openDirs(t)])
-  if (t.top) await refreshGit($)
+  if (t.top) await refresher.refresh(ioFor($))
 }
 
 async function copyPath($: EngineInterface, id: string, absolute: boolean, surface?: string): Promise<void> {
@@ -636,11 +567,11 @@ async function afterBash($: EngineInterface, jobs: Job[]): Promise<void> {
   const writers = jobs.filter(j => !j.readOnly)
   const since = (writers.length ? writers : jobs).reduce((a, j) => (j.since.ms < a.ms ? j.since : a), (writers[0] ?? jobs[0])?.since ?? { ms: 0, mark: '', os: 'linux' as const })
   const writes = !jobs.every(j => j.readOnly)
-  const before = dirty.root === t.root ? dirty.files : {}
-  if (jobs.some(j => j.initRepo)) await detectRepo($)
-  else if (!t.top && (await exists($, join(t.root, '.git')))) await detectRepo($)
+  const before = refresher.changesIn(t.root) ?? {}
+  if (jobs.some(j => j.initRepo)) await detectRepo(ioFor($))
+  else if (!t.top && (await exists($, join(t.root, '.git')))) await detectRepo(ioFor($))
   const probed = await get($)
-  if (probed.top && (writes || probed.top !== t.top)) await refreshGit($)
+  if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(ioFor($))
   if (writes) {
     searchIndex = null
     await staleSizes($)
@@ -729,7 +660,7 @@ async function touched($: EngineInterface, paths: string[], tone: string, show: 
     await staleSizes($, within)
     await revealPaths($, within.map(dirname))
     await lister.loadDirs(ioFor($), [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
-    await refreshGit($)
+    await refresher.refresh(ioFor($))
   } else await revealPaths($, within)
   if (!show) return
   const tones: Record<string, string> = {}
@@ -769,7 +700,7 @@ async function listAll($: EngineInterface, t: FileTree): Promise<string[] | null
   try {
     if (!t.top && (await osName($)) === 'win32') return await walk($, t.root, rootOfDisk(t.root) ? 3 : 6, 20_000)
     const run = t.top
-      ? await git($, t.root, ['ls-files', '-co', '--exclude-standard', '-z'], 10_000)
+      ? await git(ioFor($), t.root, ['ls-files', '-co', '--exclude-standard', '-z'], 10_000)
       : await $.process.run(['find', '-H', t.root, '-xdev', '-maxdepth', rootOfDisk(t.root) ? '3' : '6', ...pruneArgs(t.root), '-type', 'f', '-print0'], { timeoutMs: 10_000 })
     if (t.top && run.exitCode !== 0) return null
     const paths = run.stdout.split('\0').filter(Boolean)
@@ -990,8 +921,8 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     searchIndex = null
     await staleSizes($)
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
-    await detectRepo($)
-    await refreshGit($)
+    await detectRepo(ioFor($))
+    await refresher.refresh(ioFor($))
     if (t.query.trim()) await search($, t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'size') await patch($, cur => ({ showSize: !cur.showSize }))

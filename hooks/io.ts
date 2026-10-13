@@ -1,4 +1,4 @@
-import type { FsEntry, FsStat } from 'claude-code'
+import type { FsEntry, FsStat, ProcessRunInit, ProcessRunResult } from 'claude-code'
 
 import type { FileTree } from '../types'
 
@@ -8,6 +8,9 @@ export type Io = {
     list(dir: string): Promise<FsEntry[]>
     stat(path: string): Promise<FsStat>
     exists(path: string): Promise<boolean>
+  }
+  process: {
+    run(argv: readonly string[], init?: ProcessRunInit): Promise<ProcessRunResult>
   }
   ui: {
     toast(text: string): void
