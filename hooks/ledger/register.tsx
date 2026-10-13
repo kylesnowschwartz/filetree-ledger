@@ -31,8 +31,9 @@ async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResu
   }
   // A staged edit waits for the machine owner's review and leaves the file unchanged.
   if (out.staged === true) return
+  // The result's path is absolute where the argument may be relative, and the tree's ids are absolute.
   const args = e as unknown as Record<string, unknown>
-  const path = typeof args.file_path === 'string' ? args.file_path : typeof args.notebook_path === 'string' ? args.notebook_path : ''
+  const path = [out.filePath, out.notebook_path, args.file_path, args.notebook_path].find((p): p is string => typeof p === 'string' && p !== '')
   if (!path) return
   const counts = countChange(tool, out)
   await changeLedger($, l =>
@@ -69,14 +70,14 @@ export function registerLedger(on: On): void {
 
   on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Agent)$/ }, async ($, e, next) => {
     const call = await next(e)
-    void noteCall($, e, call).catch(() => undefined)
+    void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${err instanceof Error ? err.message : String(err)}`))
     return call
   })
 
   // A cleared or resumed conversation no longer draws the rows the old edits point at.
   on('classic.SessionStart', { source: ['clear', 'resume'] }, async ($, e, next) => {
     const result = await next(e)
-    void changeLedger($, () => emptyLedger()).catch(() => undefined)
+    void changeLedger($, () => emptyLedger()).catch(err => $.ui.toast(`The session ledger could not clear: ${err instanceof Error ? err.message : String(err)}`))
     return result
   })
 

@@ -184,3 +184,18 @@ test('a background agent edit landing turns later keeps its spawn turn, and only
   expect((await pane.find({ key: 'edit:e-untyped' }))?.text).toBe('T1 main Edit +2 −1 Spawn a background agent')
   await pane.unmount()
 })
+
+test('a relative file_path badges the tree node the result names by its absolute filePath', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, e => ({ result: { filePath: `${ROOT}/${e.file_path}`, structuredPatch: [hunk(['-a', '+b'])], originalFile: 'a\n' } }))
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(70) })
+  await clock.settle()
+  await ui.post({ press: `${ROOT}/src` }, { in: 'rows' })
+  await typed($, 'edit b', 't1')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: 'src/b.ts', old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  const rows = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[]
+  expect(rows.find(r => r.id === `${ROOT}/src/b.ts`)?.right.map(s => s.t).join('')).toContain(' +1 −1 T1')
+  await ui.unmount()
+})
