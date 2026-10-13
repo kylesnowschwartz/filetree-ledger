@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { chainOf, gitActions, readOnly, readTargets } from '../hooks/git'
+import { gitActions } from '../hooks/shell/git-actions'
+import { readOnly, readTargets } from '../hooks/shell/reads'
+import { chainOf } from '../hooks/shell/segments'
 
 const kinds = (command: string) => gitActions(command).map(a => a.kind)
 

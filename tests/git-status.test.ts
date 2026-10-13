@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseBranch, parseGit, parseNumstat, rollCounts, rollUp } from '../hooks/tree'
+import { parseBranch, parseGit, parseNumstat, rollCounts, rollUp } from '../hooks/repo/parse'
 
 const ROOT = '/r'
 type LineCounts = Record<string, [number, number]>

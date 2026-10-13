@@ -122,10 +122,3 @@ export const GIT_COLOR: Record<string, string> = {
   M: '#e5c07b',
   T: '#e5c07b',
 }
-
-const PRIORITY = ['U', 'D', 'M', 'T', 'R', 'C', 'A', '?']
-
-export function stronger(a: string | undefined, b: string): string {
-  if (!a) return b
-  return PRIORITY.indexOf(b) < PRIORITY.indexOf(a) ? b : a
-}
