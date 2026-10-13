@@ -11,6 +11,7 @@ import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
 import { createActivityLog } from './activity/log'
 import { createScanner } from './scan/scan'
+import { createSizer } from './sizes/sizes'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -45,9 +46,6 @@ const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
 const THEME_POLL_MS = 2000
 const PRUNE = ['.git', 'node_modules', 'target', '.venv', '__pycache__', 'dist', '.next']
 const HOME_PRUNE = ['Library', 'AppData', '.Trash']
-const SIZE_TIMEOUT_MS = 15_000
-const SIZE_JOBS = 2
-const SIZE_WALK_LIMIT = 50_000
 const AGE_TICK_MS = 60_000
 
 let themePoll: Timer | null = null
@@ -78,20 +76,17 @@ let watchedGitDir = ''
 let sizeDefault = false
 let showAge = false
 let showHints = true
-let sizeEpoch = 0
-let sizeActive = 0
-let sizeQueue: string[] = []
-const sizing = new Set<string>()
 const lister = createLister()
 const refresher = createRefresher()
 const flasher = createFlasher(keepTop)
 const activityLog = createActivityLog()
+const sizer = createSizer()
 const scanner = createScanner({
   lister,
   refresher,
   flasher,
   pruneArgs,
-  staleSizes,
+  sizer,
   forgetSearch: () => {
     searchIndex = null
   },
@@ -168,8 +163,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   flasher.stop()
   lastRoot = root
   searchIndex = null
-  sizeEpoch += 1
-  sizeQueue = []
+  sizer.cancel()
   await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : sizeDefault }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
@@ -186,79 +180,6 @@ function pruneArgs(root: string, ignored: string[] = []): string[] {
 
 function broad(root: string): boolean {
   return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
-}
-
-async function walkSize($: EngineInterface, dir: string): Promise<number> {
-  let total = 0
-  let seen = 0
-  let level = [dir]
-  while (level.length) {
-    const next: string[] = []
-    for (const d of level) {
-      let entries
-      try {
-        entries = await $.fs.list(d)
-      } catch {
-        continue
-      }
-      for (const e of entries) {
-        if (++seen > SIZE_WALK_LIMIT) return -1
-        if (e.kind === 'dir' && !e.isLink) next.push(join(d, e.name))
-        else if (e.kind === 'file') total += e.size
-      }
-    }
-    level = next
-  }
-  return total
-}
-
-async function dirSize($: EngineInterface, dir: string): Promise<number> {
-  if (rootOfDisk(dir)) return -1
-  if ((await osName($)) === 'win32') return walkSize($, dir)
-  try {
-    const run = await $.process.run(['du', '-skxH', dir], { timeoutMs: SIZE_TIMEOUT_MS })
-    const kb = Number(run.stdout.trim().split(/\s/)[0] || NaN)
-    return Number.isFinite(kb) ? kb * 1024 : -1
-  } catch {
-    return -1
-  }
-}
-
-function pumpSizes($: EngineInterface): void {
-  while (sizeActive < SIZE_JOBS && sizeQueue.length) {
-    const dir = sizeQueue.shift() ?? ''
-    const epoch = sizeEpoch
-    sizing.add(dir)
-    sizeActive += 1
-    void dirSize($, dir)
-      .then(async bytes => {
-        if (epoch === sizeEpoch) return patch($, cur => (inside(cur.root, dir) ? { dirSizes: { ...cur.dirSizes, [dir]: bytes } } : {}))
-        const cur = await get($)
-        if (cur.showSize && inside(cur.root, dir) && !(dir in cur.dirSizes) && !sizeQueue.includes(dir)) sizeQueue.push(dir)
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        sizing.delete(dir)
-        sizeActive -= 1
-        pumpSizes($)
-      })
-  }
-}
-
-function wantSizes($: EngineInterface, dirs: string[]): void {
-  for (const dir of dirs) if (!sizing.has(dir) && !sizeQueue.includes(dir)) sizeQueue.push(dir)
-  pumpSizes($)
-}
-
-async function staleSizes(io: Pick<Io, 'tree'>, paths?: string[]): Promise<void> {
-  sizeEpoch += 1
-  sizeQueue = []
-  await io.tree.patch(cur => {
-    if (!paths) return { dirSizes: {} }
-    const keep: Record<string, number> = {}
-    for (const [dir, bytes] of Object.entries(cur.dirSizes)) if (!paths.some(p => inside(dir, p))) keep[dir] = bytes
-    return { dirSizes: keep }
-  })
 }
 
 function keepTop(cur: FileTree, expanded: string[]): Partial<FileTree> {
@@ -333,7 +254,7 @@ async function touched(io: Io, paths: string[], tone: string, show: boolean): Pr
   if (within.length === 0) return
   if (tone !== 'purple') {
     searchIndex = null
-    await staleSizes(io, within)
+    await sizer.stale(io, within)
     await lister.revealPaths(io, within.map(dirname))
     await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
     await refresher.refresh(io)
@@ -595,7 +516,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
     searchIndex = null
-    await staleSizes(ioFor($))
+    await sizer.stale(ioFor($))
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))
@@ -917,7 +838,7 @@ export const register: Register = (on, options) => {
     }
     view = { from, max }
     const shown = rows.slice(from, from + room - pinned.length)
-    if (t.showSize) wantSizes($, [...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
+    if (t.showSize) sizer.want(ioFor($), [...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
     const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
     const countSegs = (c: [number, number, number] | undefined): Seg[] => {
       if (!c) return []

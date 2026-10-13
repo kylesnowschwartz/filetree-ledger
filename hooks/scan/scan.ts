@@ -10,6 +10,7 @@ import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
+import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
 import { failAll, outcomes, type Pending, proven } from './outcomes'
@@ -29,7 +30,7 @@ export type ScanDeps = {
   activityLog: ReturnType<typeof createActivityLog>
   // The find arguments that skip heavy folders under root and the ignored paths.
   pruneArgs: (root: string, ignored?: string[]) => string[]
-  staleSizes: (io: Pick<Io, 'tree'>) => Promise<void>
+  sizer: ReturnType<typeof createSizer>
   forgetSearch: () => void
   shows: () => { reads: boolean; writes: boolean }
   // Lists, reveals and flashes paths a tool touched.
@@ -170,7 +171,7 @@ export function createScanner(deps: ScanDeps) {
     if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(io)
     if (writes) {
       deps.forgetSearch()
-      await deps.staleSizes(io)
+      await deps.sizer.stale(io)
     }
     const fresh = await io.tree.get()
     const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads }
