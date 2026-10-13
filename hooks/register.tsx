@@ -15,6 +15,7 @@ import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
+import { keepTop, placeRows, roomFor, scrollBar, scrolledBy, scrolledTo, type View } from './pane/viewport'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
@@ -57,7 +58,7 @@ let showReads = true
 let showWrites = true
 let pointer = true
 let hovered = ''
-let view = { from: 0, max: 0 }
+let view: View = { from: 0, max: 0 }
 let nativeScroll = false
 let lastSync = 0
 let noDock = false
@@ -71,7 +72,7 @@ let showAge = false
 let showHints = true
 const lister = createLister()
 const refresher = createRefresher()
-const flasher = createFlasher(keepTop)
+const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, followClaude, view.from))
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, pruneArgs, prune: PRUNE })
@@ -180,13 +181,6 @@ function pruneArgs(root: string, ignored: string[] = []): string[] {
 
 function broad(root: string): boolean {
   return root === home || root === '/' || /^[A-Za-z]:\/$/.test(root)
-}
-
-function keepTop(cur: FileTree, expanded: string[]): Partial<FileTree> {
-  if (followClaude) return { scroll: null }
-  const top = visibleRows(cur)[cur.scroll ?? view.from]?.node.id
-  const at = top ? visibleRows({ ...cur, expanded }).findIndex(r => r.node.id === top) : -1
-  return at < 0 ? {} : { scroll: at }
 }
 
 async function followCwd($: EngineInterface): Promise<boolean> {
@@ -425,7 +419,7 @@ export const register: Register = (on, options) => {
       return {}
     }
     if (typeof data.scrollTo === 'number') {
-      const to = Math.round(Math.max(0, Math.min(1, data.scrollTo)) * view.max)
+      const to = scrolledTo(view, data.scrollTo)
       if (to !== t.scroll) await patch($, () => ({ scroll: to }))
       return {}
     }
@@ -509,7 +503,7 @@ export const register: Register = (on, options) => {
       await previewer.scroll(ioFor($), Math.sign(e.by) * Math.max(3, Math.abs(e.by)))
       return {}
     }
-    const to = Math.max(0, Math.min(view.max, (t.scroll ?? view.from) + Math.sign(e.by) * Math.max(3, Math.abs(e.by))))
+    const to = scrolledBy(view, t.scroll, e.by)
     if (to !== t.scroll) await patch($, () => ({ scroll: to }))
     return {}
   })
@@ -608,26 +602,12 @@ export const register: Register = (on, options) => {
     const width = Math.max(24, e.props.bodyColumns)
     const rows = visibleRows(t)
     const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
-    const room = nativeScroll ? Math.max(1, rows.length) : Math.max(5, (e.props.scroll?.bodyRows ?? 40) - fixed)
+    const room = roomFor(rows.length, e.props.scroll?.bodyRows, fixed, nativeScroll)
     const isLit = (id: string) => bright.has(id) || dimmed.has(id)
     const focus = followClaude && t.flashOn ? ([...t.flash].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
-    const at = Math.max(0, rows.findIndex(r => r.node.id === focus))
-    const lit = followClaude && t.flashOn ? rows.findIndex(r => isLit(r.node.id)) : -1
-    const cap = Math.max(1, Math.floor(room / 3))
-    let from = Math.max(0, Math.min(lit >= 0 && at - lit < room - 2 ? Math.max(0, lit - 1) : at - Math.floor(room / 2), rows.length - room))
-    let pinned = !nativeScroll && followClaude && t.flashOn ? rows.slice(0, from).filter(r => isLit(r.node.id)).slice(-cap) : []
-    if (pinned.length) {
-      const rest = Math.max(3, room - pinned.length)
-      from = Math.max(0, Math.min(at - Math.floor(rest / 2), rows.length - rest))
-      pinned = rows.slice(0, from).filter(r => isLit(r.node.id)).slice(-cap)
-    }
-    const max = Math.max(0, rows.length - room)
-    if (t.scroll !== null) {
-      from = Math.max(0, Math.min(t.scroll, max))
-      pinned = []
-    }
+    const following = followClaude && t.flashOn
+    const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
     view = { from, max }
-    const shown = rows.slice(from, from + room - pinned.length)
     if (t.showSize) sizer.want(ioFor($), [...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
     const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
     const countSegs = (c: [number, number, number] | undefined): Seg[] => {
@@ -716,11 +696,7 @@ export const register: Register = (on, options) => {
       const cut = specs.findIndex(r => (size += JSON.stringify(r).length + 1) > ROWS_BUDGET)
       if (cut >= 0) specs.splice(cut, specs.length - cut, note(`  … ${specs.length - cut} more rows, collapse folders or use search`))
     }
-    const barSize = Math.max(1, Math.round((specs.length * shown.length) / Math.max(1, rows.length)))
-    const bar =
-      !nativeScroll && rows.length > shown.length + pinned.length
-        ? { pos: max ? Math.round((from / max) * (specs.length - barSize)) : 0, size: barSize, thumb: theme.accent, track: theme.muted }
-        : undefined
+    const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined
 
     const branchRow = () => {
       if (!t.top || !t.branch) return null
