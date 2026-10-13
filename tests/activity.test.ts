@@ -55,6 +55,29 @@ test('an edit given a relative file_path refreshes git and lists the folder of t
   await ui.unmount()
 })
 
+test('a failed scan says why, and a command that ran during it is still scanned', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/scratch'
+  const w: World = {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['c.txt', 'file']] }, status: '', numstat: '',
+    // The first command's scan fails on its first read of the session directory, after a while.
+    tool: e => {
+      if (e.command === 'touch a') w.cwdOutages = [500]
+      return { result: { stdout: '', stderr: '' } }
+    },
+  }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const finds = () => ran.filter(a => a[0] === 'find').length
+  const before = finds()
+  await $.tool.call({ tool: 'Bash', command: 'touch a' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'touch b' } as any)
+  await clock.advance(1_000)
+  expect(ran).toContainEqual(['toast', expect.stringMatching(/^could not update the tree after a command: ./)])
+  expect(finds()).toBe(before + 1)
+})
+
 test('a background git push stays running until its task notification arrives', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

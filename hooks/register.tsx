@@ -754,8 +754,11 @@ function scheduleScan($: EngineInterface, job: Job): void {
     while (scanJobs.length) {
       const jobs = scanJobs
       scanJobs = []
+      // A batch that fails is reported and dropped; the jobs queued behind it still run.
       try {
         await afterBash($, jobs)
+      } catch (err) {
+        $.ui.toast(`could not update the tree after a command: ${err instanceof Error ? err.message : String(err)}`)
       } finally {
         const marks = jobs.map(j => j.since.mark).filter(Boolean)
         if (marks.length) await $.process.run(['rm', '-f', ...marks], { timeoutMs: 3_000 }).catch(() => undefined)

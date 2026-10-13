@@ -21,6 +21,9 @@ export type World = {
   links?: string[]
   files?: Record<string, string>
   mtimes?: Record<string, number>
+  // Each entry makes one session.cwd read, in order, wait that many milliseconds and then go
+  // unanswered, so the read rejects.
+  cwdOutages?: number[]
 }
 
 // Every argv the plugin ran, in order, with toasts recorded as ['toast', text].
@@ -34,7 +37,14 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
   const clock = mock.clock(on, { now: 1_800_000_000_000 })
   mock.store(on)
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
-  on('session.cwd', () => ({ value: w.cwd }))
+  on('session.cwd', async () => {
+    const outage = w.cwdOutages?.shift()
+    if (outage !== undefined) {
+      await clock.sleep(outage)
+      throw new Error('session directory unavailable')
+    }
+    return { value: w.cwd }
+  })
   on('session.id', () => ({ value: 'test-session' }))
   on('command.register', () => ({ value: undefined }))
   on('ui.open', (_$: any, e: any) => {
