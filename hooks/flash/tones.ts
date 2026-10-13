@@ -1,4 +1,6 @@
-export const TONES: Record<string, { bright: string[]; dim: string[]; solid: string }> = {
+import type { Tone } from '../../types'
+
+export const TONES: Record<Tone, { bright: string[]; dim: string[]; solid: string }> = {
   orange: { bright: ['#f97316', '#fb923c', '#fdba74', '#ffedd5'], dim: ['#8a4316', '#a3562a', '#bd7444', '#d29267'], solid: '#f97316' },
   green: { bright: ['#22c55e', '#4ade80', '#86efac', '#dcfce7'], dim: ['#14532d', '#166534', '#2f7a47', '#4f9a66'], solid: '#4ade80' },
   teal: { bright: ['#14b8a6', '#2dd4bf', '#5eead4', '#ccfbf1'], dim: ['#0f5e57', '#16786f', '#2a9488', '#4fb3a8'], solid: '#2dd4bf' },

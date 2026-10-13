@@ -1,8 +1,8 @@
-import type { Branch } from '../../types'
+import type { Branch, GitLetter } from '../../types'
 import { dirname, join } from '../paths/posix'
 
 export type GitStatus = {
-  git: Record<string, string>
+  git: Record<string, GitLetter>
   ignored: string[]
   untrackedDirs: string[]
   branch: Branch | null
@@ -27,7 +27,7 @@ export function mapper(root: string, prefix: string): (rel: string) => string | 
 
 export function parseGit(stdout: string, root: string, prefix: string): GitStatus {
   const map = mapper(root, prefix)
-  const git: Record<string, string> = {}
+  const git: Record<string, GitLetter> = {}
   const ignored: string[] = []
   const untrackedDirs: string[] = []
   const files: Record<string, Change> = {}
@@ -51,12 +51,12 @@ export function parseGit(stdout: string, root: string, prefix: string): GitStatu
     }
     if (xy === '??' && raw.endsWith('/')) untrackedDirs.push(path)
     else files[path] = xy === '??' || (xy.includes('A') && !xy.includes('D')) ? 'new' : xy.includes('D') && !/U/.test(xy) ? 'del' : 'mod'
-    const letter =
+    const letter: GitLetter | '' =
       xy === '??'
         ? '?'
         : /U/.test(xy) || xy === 'AA' || xy === 'DD'
           ? 'U'
-          : (['D', 'M', 'R', 'C', 'A', 'T'].find(c => xy.includes(c)) ?? '')
+          : ((['D', 'M', 'R', 'C', 'A', 'T'] as const).find(c => xy.includes(c)) ?? '')
     if (!letter) continue
     git[path] = stronger(git[path], letter)
     let dir = dirname(path)
@@ -122,9 +122,9 @@ export function rollCounts(files: Record<string, Change>, root: string): Record<
   return out
 }
 
-const PRIORITY = ['U', 'D', 'M', 'T', 'R', 'C', 'A', '?']
+const PRIORITY: GitLetter[] = ['U', 'D', 'M', 'T', 'R', 'C', 'A', '?']
 
-export function stronger(a: string | undefined, b: string): string {
+export function stronger(a: GitLetter | undefined, b: GitLetter): GitLetter {
   if (!a) return b
   return PRIORITY.indexOf(b) < PRIORITY.indexOf(a) ? b : a
 }

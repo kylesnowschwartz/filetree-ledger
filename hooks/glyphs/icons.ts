@@ -1,4 +1,4 @@
-import type { FileNode } from '../../types'
+import type { FileNode, GitLetter } from '../../types'
 
 const cp = (n: number) => String.fromCodePoint(n)
 
@@ -114,7 +114,7 @@ export function fileIcon(n: FileNode, open: boolean, isRepo: boolean): string {
   return cp(EXTS[ext] ?? 0xf0214)
 }
 
-export const GIT_COLOR: Record<string, string> = {
+export const GIT_COLOR: Partial<Record<GitLetter, string>> = {
   A: '#98c379',
   '?': '#98c379',
   R: '#61afef',

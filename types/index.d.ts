@@ -16,6 +16,12 @@ export type Branch = {
   behind: number
 }
 
+// A git status letter: U unmerged, D deleted, M modified, T type changed, R renamed, C copied, A added, ? untracked.
+export type GitLetter = 'U' | 'D' | 'M' | 'T' | 'R' | 'C' | 'A' | '?'
+
+// A flash colour; each has a bright and a dim palette.
+export type Tone = 'orange' | 'green' | 'teal' | 'blue' | 'purple' | 'cyan' | 'red'
+
 export type Activity = {
   id: number
   kind: string
@@ -23,7 +29,7 @@ export type Activity = {
   state: 'running' | 'done' | 'failed'
   detail: string
   at: number
-  tone: string
+  tone: Tone
   nerd: string
   plain: string
 }
@@ -38,7 +44,7 @@ export type FileTree = {
   showHidden: boolean
   showSize: boolean
   dirSizes: Record<string, number>
-  git: Record<string, string>
+  git: Record<string, GitLetter>
   diff: Record<string, [number, number]>
   ignored: string[]
   untrackedDirs: string[]
@@ -49,7 +55,7 @@ export type FileTree = {
   flash: string[]
   flashDim: string[]
   flashOn: boolean
-  flashTones: Record<string, string>
+  flashTones: Record<string, Tone>
   scroll: number | null
   preview: string
   previewTop: number

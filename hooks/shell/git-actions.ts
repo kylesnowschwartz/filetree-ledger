@@ -1,3 +1,4 @@
+import type { Tone } from '../../types'
 import { ICON } from '../glyphs/git'
 import { segments, stripGlobals } from './segments'
 
@@ -6,7 +7,7 @@ export type GitAction = {
   verb: string
   running: string
   done: string
-  tone: string
+  tone: Tone
   icon: { nerd: string; plain: string }
   init?: boolean
 }

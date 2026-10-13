@@ -1,6 +1,6 @@
 import type { Timer } from 'claude-code'
 
-import type { FileTree } from '../../types'
+import type { FileTree, Tone } from '../../types'
 import type { Io } from '../io'
 import { ancestorsOf } from '../paths/posix'
 import { BRANCH_ROW } from '../tree/model'
@@ -18,7 +18,7 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
     blink = null
   }
 
-  async function flash(io: Pick<Io, 'clock' | 'tree'>, tones: Record<string, string>): Promise<void> {
+  async function flash(io: Pick<Io, 'clock' | 'tree'>, tones: Record<string, Tone>): Promise<void> {
     const unique = Object.keys(tones)
     if (unique.length === 0) return
     const mine = ++generation
@@ -30,7 +30,7 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
       const open = new Set(cur.expanded)
       const bright = new Set([...(cur.flashOn ? cur.flash.filter(id => !unique.includes(id)) : []), ...unique])
       const dim = new Set<string>()
-      const all: Record<string, string> = cur.flashOn ? { ...cur.flashTones } : {}
+      const all: Record<string, Tone> = cur.flashOn ? { ...cur.flashTones } : {}
       if (cur.flashOn) {
         for (const id of cur.flashDim) dim.add(id)
       }

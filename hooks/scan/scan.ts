@@ -1,6 +1,6 @@
 import type { BuiltinToolResults, Next, ToolCallInput } from 'claude-code'
 
-import type { FileTree } from '../../types'
+import type { FileTree, Tone } from '../../types'
 import type { createActivityLog } from '../activity/log'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from '../edits/result'
 import type { createFlasher } from '../flash/flash'
@@ -103,7 +103,7 @@ export function createScanner(deps: ScanDeps) {
   }
 
   // Files the commands changed: found by git or find, listed again and flashed in the command's tone.
-  async function toneWrites(io: Io, scan: Scan, tones: Record<string, string>): Promise<void> {
+  async function toneWrites(io: Io, scan: Scan, tones: Record<string, Tone>): Promise<void> {
     const { root, fresh, ignored, since, before, actions } = scan
     const found = fresh.top
       ? await changedInRepo(io, root, since, before, fresh.ignored)
@@ -125,7 +125,7 @@ export function createScanner(deps: ScanDeps) {
   }
 
   // Files the commands read, flashed purple unless a write already toned them.
-  async function toneReads(io: Io, scan: Scan, tones: Record<string, string>): Promise<void> {
+  async function toneReads(io: Io, scan: Scan, tones: Record<string, Tone>): Promise<void> {
     const { root, ignored, reads } = scan
     const found: string[] = []
     for (const r of reads) {
@@ -140,7 +140,7 @@ export function createScanner(deps: ScanDeps) {
   }
 
   // Files a commit or an add named, flashed green, and the branch row for git actions that move it.
-  async function toneGit(io: Io, scan: Scan, tones: Record<string, string>): Promise<void> {
+  async function toneGit(io: Io, scan: Scan, tones: Record<string, Tone>): Promise<void> {
     const { ignored, actions } = scan
     const final = await io.tree.get()
     const committed = actions.some(a => a.verb === 'commit')
@@ -176,7 +176,7 @@ export function createScanner(deps: ScanDeps) {
     }
     const fresh = await io.tree.get()
     const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads }
-    const tones: Record<string, string> = {}
+    const tones: Record<string, Tone> = {}
     if (writes) await toneWrites(io, scan, tones)
     if (deps.shows().reads) await toneReads(io, scan, tones)
     if (deps.shows().writes && actions.length) await toneGit(io, scan, tones)
@@ -210,7 +210,7 @@ export function createScanner(deps: ScanDeps) {
   }
 
   // Lists, reveals and flashes paths a tool touched; purple is a read, any other tone a write.
-  async function touched(io: Io, paths: string[], tone: string, show: boolean): Promise<void> {
+  async function touched(io: Io, paths: string[], tone: Tone, show: boolean): Promise<void> {
     if (tone !== 'purple') deps.previewer.forget(paths)
     if (await io.tree.followCwd()) return
     const t = await io.tree.get()
@@ -225,7 +225,7 @@ export function createScanner(deps: ScanDeps) {
       await refresher.refresh(io)
     } else await lister.revealPaths(io, within)
     if (!show) return
-    const tones: Record<string, string> = {}
+    const tones: Record<string, Tone> = {}
     for (const p of within) tones[p] = tone
     await flasher.flash(io, tones)
   }
