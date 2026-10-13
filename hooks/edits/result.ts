@@ -2,7 +2,7 @@ import type { BuiltinToolResults } from 'claude-code'
 
 import { resolve } from '../git'
 
-// An edit tool's result as the ledger reads it; a field the tool left out stays absent.
+// An edit tool's result; a field the tool left out stays absent.
 export type EditResult =
   | { tool: 'Write'; result: Partial<BuiltinToolResults['Write']> }
   | { tool: 'Edit' | 'MultiEdit'; result: Partial<BuiltinToolResults['Edit']> }

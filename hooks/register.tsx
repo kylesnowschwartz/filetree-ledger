@@ -7,7 +7,7 @@ import { BRANCH_ICON, chainOf, type GitAction, gitActions, readOnly, readTargets
 import type { RowSpec, RowsProps, Seg } from './rows'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './icons'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
-import { editedFile, editResultOf } from './ledger/result'
+import { editedFile, editResultOf } from './edits/result'
 import {
   age,
   ancestorsOf,

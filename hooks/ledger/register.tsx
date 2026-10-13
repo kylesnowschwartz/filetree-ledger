@@ -1,11 +1,11 @@
 import { type AgentSpawnInput, type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
 
 import type { EditAuthor, Ledger } from '../../types'
+import { countChange } from '../edits/diff'
+import { editedFile, editResultOf, isStaged } from '../edits/result'
 import { posix } from '../tree'
 import { treeBadges } from './badge'
-import { countChange } from './diff'
 import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, emptyLedger, ledgerFrom, startTurn, turnForAuthor } from './model'
-import { editedFile, editResultOf, isStaged } from './result'
 import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
