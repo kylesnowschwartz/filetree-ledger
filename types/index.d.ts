@@ -64,12 +64,32 @@ export type Theme = {
   bg: string
 }
 
+export type LedgerEdit = {
+  id: string
+  turn: number
+  agentId: string
+  tool: string
+  file: string
+  added: number | null
+  removed: number | null
+}
+
+export type AgentCall = { id: string; agentId: string }
+
+export type Ledger = {
+  turn: number
+  headlines: string[]
+  edits: LedgerEdit[]
+  agents: Record<string, AgentCall>
+}
+
 declare module 'claude-code' {
   interface PluginState {
     filetree: {
       tree: FileTree
       theme: Theme
       activity: Activity[]
+      ledger: Ledger
     }
   }
 }
