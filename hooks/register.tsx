@@ -2,10 +2,7 @@ import { type EngineInterface, type Register, type Timer, update } from 'claude-
 import type { ButtonProps } from './button'
 
 import type { Activity, FileNode, FileTree, Theme } from '../types'
-import { BRANCH_ICON } from './glyphs/git'
-import type { RowsProps } from './rows'
 import { FONT_SCRIPT } from './glyphs/font'
-import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
 import { createActivityLog } from './activity/log'
 import { createScanner } from './scan/scan'
@@ -14,20 +11,19 @@ import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
-import { keepTop, placeRows, roomFor, scrollBar, scrolledBy, scrolledTo, type View } from './pane/viewport'
-import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, rowContext, rowModel } from './pane/row-model'
+import { keepTop, scrolledBy, scrolledTo, type View } from './pane/viewport'
+import { type PaneInput, renderPane } from './pane/view'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
 import { createRefresher, detectRepo } from './repo/repo'
 import {
-  BRANCH_ROW,
   emptyTree,
   openDirs,
   dropBelow,
   visibleRows,
 } from './tree/model'
-import { ancestorsOf, dirname, inside, join, posix, relative, resolve, useDrives } from './paths/posix'
+import { ancestorsOf, dirname, inside, join, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
@@ -101,12 +97,6 @@ function osName($: EngineInterface): Promise<'linux' | 'darwin' | 'win32'> {
 
 async function cwdOf($: EngineInterface): Promise<string> {
   return posix(await $.session.cwd())
-}
-
-function faint(hex: string): string {
-  const v = parseInt(hex.slice(1), 16)
-  const ch = (shift: number) => Math.round(0x26 + (((v >> shift) & 255) - 0x26) * 0.3)
-  return `#${[16, 8, 0].map(x => ch(x).toString(16).padStart(2, '0')).join('')}`
 }
 
 async function get($: EngineInterface): Promise<FileTree> {
@@ -541,178 +531,42 @@ export const register: Register = (on, options) => {
       return <Empty />
     }
     const unicode = glyphSetting === 'plain' || (glyphSetting === 'auto' && (noNerd || e.surface === 'desktop'))
-    const { Box, Text, Button, Input, Client } = $.ui.resolve(e)
+    const el = $.ui.resolve(e)
+    const { Client } = el
     const t = await get($)
     const theme: Theme = (await $.state.get(THEME)).value ?? DEFAULT_THEME
     const edited = badgesFor((await $.state.get(LEDGER)).value)
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
     // there it draws every row and lets the engine scroll the body.
     nativeScroll = e.surface === 'desktop'
-    const button = (b: ButtonProps) => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />
-    // What the hovered header button does, left of the buttons, when it fits beside a title that
-    // long; the buttons are Clients only so that they can say when the pointer is over them.
-    const hint = (buttons: { id: string; hint: string }[], title: number) => {
-      const text = buttons.find(b => b.id === hovered)?.hint
-      if (!text) return null
-      const room = e.props.bodyColumns - title - buttons.length * (e.surface === 'desktop' ? 3 : 2) - 2
-      return text.length <= room ? <Text color={theme.muted}>{`${text} `}</Text> : null
+    const input: PaneInput = {
+      t,
+      theme,
+      edited,
+      unicode,
+      surface: e.surface,
+      bodyColumns: e.props.bodyColumns,
+      bodyRows: e.props.scroll?.bodyRows,
+      hovered,
+      nativeScroll,
+      followClaude,
+      follow,
+      showHints,
+      showAge,
+      pointer,
+      shortPath,
+      button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,
+      rows: props => <Client key="rows" module="./rows.tsx" props={props} />,
+      onSearch: v => void searcher.search(ioFor($), v),
+      onJump: v => void searcher.jump(ioFor($), v),
+      onClosePreview: () => void previewer.close(ioFor($)),
+      wantSizes: dirs => sizer.want(ioFor($), dirs),
+      onPlaced: placed => {
+        view = placed
+      },
     }
-    if (t.preview) {
-      const win = await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, nativeScroll)
-      const name = t.preview !== t.root && inside(t.root, t.preview) ? relative(t.root, t.preview) : shortPath(t.preview)
-      const external = { id: 'external', label: unicode ? '↗' : '\u{f08e}', dim: true, hint: 'open in default app' }
-      return (
-        <Box flexDirection="column" minHeight={Math.max(1, e.props.scroll?.bodyRows ?? 1)} backgroundColor={theme.bg || undefined}>
-          <Box flexDirection="row">
-            <Button key="back" plain label={unicode ? '← files' : '\u{f004d} files'} onPress={() => void previewer.close(ioFor($))} />
-            <Text> </Text>
-            <Box flexShrink={1} flexGrow={1}>
-              <Text bold wrap="truncate-start">{name}</Text>
-            </Box>
-            {hint([external], 8 + name.length)}
-            {button(external)}
-          </Box>
-          {win.note ? <Text dimColor>{win.note}</Text> : null}
-          <Client
-            key="rows"
-            module="./rows.tsx"
-            props={{ rows: [], active: '', activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer: false, preview: { text: win.text, path: t.preview, startLine: win.top + 1, markdown: win.markdown } } satisfies RowsProps}
-          />
-        </Box>
-      )
-    }
+    if (t.preview) return renderPane(el, input, { preview: await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, nativeScroll) })
     const now = await $.clock.now()
-    const live = await activityLog.live(ioFor($), now)
-    const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]
-    const ctx = rowContext(t, { theme, edited, unicode, width: Math.max(24, e.props.bodyColumns), now, showAge })
-    const { bright, dimmed } = ctx
-    const rows = visibleRows(t)
-    const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
-    const room = roomFor(rows.length, e.props.scroll?.bodyRows, fixed, nativeScroll)
-    const isLit = (id: string) => bright.has(id) || dimmed.has(id)
-    const focus = focusOf(t, followClaude)
-    const following = followClaude && t.flashOn
-    const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
-    view = { from, max }
-    if (t.showSize) sizer.want(ioFor($), [...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
-    const totals: [number, number] = t.top ? (t.diff[t.root] ?? [0, 0]) : [0, 0]
-    const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
-    const buttons = [
-      { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
-      { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !follow, hint: 'follow the cwd' },
-      { id: 'refresh', label: unicode ? '↻' : '\u{f0450}', dim: true, hint: 'reload tree and git' },
-      { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
-      { id: 'size', label: unicode ? 'Σ' : '\u{f02ca}', dim: !t.showSize, hint: t.showSize ? 'show dates' : 'show sizes' },
-      { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
-      ...(t.selected ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{f0777}', dim: false, hint: 'clear selection' }] : []),
-    ]
-    const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
-
-    const specs = rowModel(ctx, rows.length, pinned, shown, nativeScroll)
-    const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined
-
-    const branchRow = () => {
-      if (!t.top || !t.branch) return null
-      const b = t.branch
-      const isFlash = bright.has(BRANCH_ROW)
-      const tone = t.flashTones[BRANCH_ROW] ?? 'teal'
-      const label = b.head
-      return (
-        <Box flexDirection="row" height={1} overflow="hidden">
-          <Box flexDirection="row" flexShrink={0}>
-            <Text color={isFlash ? (TONES[tone]?.solid ?? theme.accent) : theme.accent}>{(unicode ? BRANCH_ICON.plain : BRANCH_ICON.nerd) + ' '}</Text>
-            <Text bold color={isFlash ? (TONES[tone]?.solid ?? (theme.fg || undefined)) : theme.fg || undefined}>
-              {label}
-            </Text>
-            {b.ahead > 0 && <Text color={TONES.teal?.solid}>{` ↑${b.ahead}`}</Text>}
-            {b.behind > 0 && <Text color={TONES.blue?.solid}>{` ↓${b.behind}`}</Text>}
-          </Box>
-          {b.upstream && (
-            <Box flexShrink={1} overflow="hidden">
-              <Text color={theme.muted} wrap="truncate-end">
-                {` ${b.upstream}`}
-              </Text>
-            </Box>
-          )}
-          <Box flexGrow={1} />
-          <Box flexDirection="row" flexShrink={0}>
-            {totals[0] > 0 && <Text color={ADD_COLOR}>{` +${totals[0]}`}</Text>}
-            {totals[1] > 0 && <Text color={DEL_COLOR}>{` -${totals[1]}`}</Text>}
-            {rootCounts.map(c => (
-              <Text color={c.c}>{c.t}</Text>
-            ))}
-            {rootCounts.length === 0 && totals[0] === 0 && totals[1] === 0 && <Text color={theme.muted}> clean</Text>}
-          </Box>
-        </Box>
-      )
-    }
-
-    const chip = (a: Activity) => {
-      const tone = a.state === 'failed' ? 'red' : a.tone
-      const color = TONES[tone]?.solid ?? theme.accent
-      const icon = unicode ? a.plain : a.nerd
-      const hash = a.state === 'done' && a.kind === 'git commit' ? a.detail.split(' ')[0] ?? '' : ''
-      return (
-        <Box flexDirection="row" marginLeft={2}>
-          <Text color={color}>{icon + ' '}</Text>
-          <Text bold={a.state === 'running'} color={color}>
-            {a.state === 'running' ? `${a.label}…` : a.label}
-          </Text>
-          {hash && <Text color={theme.muted}>{` ${hash}`}</Text>}
-        </Box>
-      )
-    }
-
-    return (
-      <Box flexDirection="column" minHeight={Math.max(1, e.props.scroll?.bodyRows ?? 1)} backgroundColor={theme.bg || undefined}>
-        <Box flexDirection="row">
-          <Text bold color={theme.accent} wrap="truncate-start">
-            {header}
-          </Text>
-          <Box flexGrow={1} />
-          {hint(buttons, header.length)}
-          <Box flexDirection="row" gap={1}>
-            {buttons.map(button)}
-            <Text> </Text>
-          </Box>
-        </Box>
-        {branchRow()}
-        {!t.top && showHints && <Text color={theme.muted}>{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
-        <Box flexDirection="row">
-          <Box flexGrow={1}>
-            <Input
-              key="q"
-              label="/ "
-              placeholder="search"
-              submitLabel="jump"
-              autoFocus
-              value={t.query}
-              onInput={(v: string) => void searcher.search(ioFor($), v)}
-              onSubmit={(v: string) => void searcher.jump(ioFor($), v)}
-            />
-          </Box>
-          {t.query ? <Button key="clear" plain dimColor label={unicode ? '×' : '\u{f0156}'} onPress={() => void searcher.search(ioFor($), '')} /> : null}
-        </Box>
-        <Client
-          key="rows"
-          module="./rows.tsx"
-          props={{ rows: specs, active: t.cursor, activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer, ...(bar ? { bar } : {}) } satisfies RowsProps}
-        />
-        <Box flexGrow={1} />
-        {(t.selected || latest) && (
-          <Box flexDirection="row">
-            {t.selected ? (
-              <Box flexShrink={1}>
-                <Text dimColor wrap="truncate-start">
-                  selected: {t.selected !== t.root && inside(t.root, t.selected) ? t.selected.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : shortPath(t.selected)}
-                </Text>
-              </Box>
-            ) : null}
-            <Box flexGrow={1} />
-            {latest && chip(latest)}
-          </Box>
-        )}
-      </Box>
-    )
+    return renderPane(el, input, { now, live: await activityLog.live(ioFor($), now) })
   })
 }
