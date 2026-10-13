@@ -138,3 +138,14 @@ export const NERD = /[\u{e000}-\u{f8ff}\u{f0000}-\u{fffff}]/u
 
 export const shimmer = (name: string, tone: string) => `"t":${JSON.stringify(name)},"sh":"${tone}"`
 export const fullscreen = (args: string) => ({ command: 'filetree', args, origin: { kind: 'person' }, presentation: { isFullscreen: true, columns: 200 } }) as any
+
+// Answers the plugin's reads of one of its state keys with value until the plugin first writes
+// that key, as a value an earlier build stored reads after the code reloads.
+export function storedEarlier(on: any, key: string, value: unknown): void {
+  let written = false
+  on('state.set', (_$: any, e: any, next: any) => {
+    if (e.plugin === 'filetree' && e.key === key) written = true
+    return next(e)
+  })
+  on('state.get', (_$: any, e: any, next: any) => (!written && e.plugin === 'filetree' && e.key === key ? { value: { value, version: 0 } } : next(e)))
+}

@@ -35,6 +35,8 @@ export type Activity = {
 }
 
 export type FileTree = {
+  // The layout the storing build wrote; a reader with another layout reads the tree as empty.
+  shape: number
   root: string
   nodes: FileNode[]
   expanded: string[]

@@ -7,10 +7,14 @@ export type Row = { node: FileNode; depth: number; open: boolean }
 // The id of the header row that shows the git branch; it is not a path.
 export const BRANCH_ROW = '#branch'
 
+// The layout of the trees this build stores.
+export const TREE_SHAPE = 1
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 export function emptyTree(root: string): FileTree {
   return {
+    shape: TREE_SHAPE,
     root,
     nodes: [],
     expanded: [],
@@ -36,6 +40,13 @@ export function emptyTree(root: string): FileTree {
     preview: '',
     previewTop: 0,
   }
+}
+
+// The tree a stored value holds, with any missing key filled in; a tree of another layout reads
+// as an empty tree on its root.
+export function storedTree(value: FileTree | undefined): FileTree {
+  if (value && value.shape !== TREE_SHAPE) return emptyTree(typeof value.root === 'string' ? value.root : '')
+  return { ...emptyTree(''), ...value }
 }
 
 export function openDirs(t: FileTree): string[] {

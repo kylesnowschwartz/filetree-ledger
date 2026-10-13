@@ -24,10 +24,7 @@ import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
 import { createAgeTick } from './pane/age-tick'
-import {
-  emptyTree,
-  dropBelow,
-} from './tree/model'
+import { dropBelow, emptyTree, storedTree } from './tree/model'
 import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
@@ -86,11 +83,11 @@ async function cwdOf($: EngineInterface): Promise<string> {
 }
 
 async function get($: EngineInterface): Promise<FileTree> {
-  return { ...emptyTree(''), ...(await $.state.get(TREE)).value }
+  return storedTree((await $.state.get(TREE)).value)
 }
 
 async function put($: EngineInterface, fn: (t: FileTree) => FileTree): Promise<void> {
-  await update($, TREE, cur => fn({ ...emptyTree(''), ...cur }))
+  await update($, TREE, cur => fn(storedTree(cur)))
 }
 
 function patch($: EngineInterface, fn: (t: FileTree) => Partial<FileTree>) {
