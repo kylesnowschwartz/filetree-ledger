@@ -1,0 +1,181 @@
+import { expect, test } from 'claude-code/testing'
+
+import { paneProps, type Ran, shimmer, texts, type World, world } from './world'
+
+test('outside a repo only git rev-parse runs, never status, diff or ls-files', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/scratch'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['c.txt', 'file']] }, status: '', numstat: '' }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.tool.call({ tool: 'Bash', command: 'echo hi > c.txt' } as any)
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/c.txt`, old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  const gits = ran.filter(a => a[0] === 'git').map(a => a.slice(4).find(x => !x.startsWith('-')))
+  expect(gits.length).toBeGreaterThan(0)
+  expect(gits.every(v => v === 'rev-parse')).toBe(true)
+})
+
+test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['nb', 'dir']], [`${root}/nb`]: [['a.ipynb', 'file']] }, status: '## main\0 M nb/a.ipynb\0', numstat: '4\t2\tnb/a.ipynb\0' }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const before = ran.filter(a => a[0] === 'git' && a.includes('status')).length
+  await $.tool.call({ tool: 'NotebookEdit', notebook_path: `${root}/nb/a.ipynb`, new_source: 'x' } as any)
+  await clock.settle()
+  expect(ran.filter(a => a[0] === 'git' && a.includes('status')).length).toBeGreaterThan(before)
+  const shown = await texts(ui)
+  expect(shown).toContain('a.ipynb')
+  expect(shown).toContain('+4')
+  await ui.unmount()
+})
+
+test('a background git push stays running until its task notification arrives', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file']] }, status: '## main\0', numstat: '',
+    tool: e => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: e.command === 'git push' ? 'b1' : 'b2' } }),
+  }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await $.tool.call({ tool: 'Bash', command: 'git push', run_in_background: true } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain('pushing…')
+  expect(await texts(ui)).not.toContain('pushed')
+  await $.prompt.submit({ text: '<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command "git push" completed (exit code 0)</summary>\n</task-notification>', wait: false } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain('pushed')
+  await $.tool.call({ tool: 'Bash', command: 'git pull', run_in_background: true } as any)
+  await clock.settle()
+  await $.prompt.submit({ text: '<task-notification>\n<task-id>b2</task-id>\n<status>failed</status>\n<summary>Background command "git pull" failed with exit code 1</summary>\n</task-notification>', wait: false } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain('pull failed')
+  await ui.unmount()
+})
+
+test('a failed Bash command still refreshes what it changed before failing', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file'], ['b.txt', 'file']] }, status: '## main\0', numstat: '', tool: () => ({ isError: true, result: 'Exit code 1' }) }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  expect(await texts(ui)).toContain(`"id":"${root}/a.txt"`)
+  const before = ran.filter(a => a.includes('status')).length
+  w.dirs[root] = [['b.txt', 'file']]
+  await $.tool.call({ tool: 'Bash', command: 'rm a.txt && false' } as any)
+  await clock.settle()
+  expect(ran.filter(a => a.includes('status')).length).toBeGreaterThan(before)
+  expect(await texts(ui)).not.toContain(`"id":"${root}/a.txt"`)
+  await ui.unmount()
+})
+
+test('git activity is only certified by evidence: HEAD for commits, the exit code only for plain && chains', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['a.txt', 'file']] }, status: '## main\0', numstat: '', heads: ['abc1234def0'] }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m test || true' } as any)
+  await clock.settle()
+  let shown = await texts(ui)
+  expect(shown).toContain('commit failed')
+  expect(shown).not.toContain('committed')
+  expect(ran.some(a => a.includes('diff-tree'))).toBe(false)
+  w.heads = ['abc1234def0', 'fed4321cba9']
+  await $.tool.call({ tool: 'Bash', command: 'git commit -m real' } as any)
+  await clock.settle()
+  shown = await texts(ui)
+  expect(shown).toContain('committed')
+  expect(shown).toContain('fed4321')
+  await $.tool.call({ tool: 'Bash', command: 'git push; echo done' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain('ran git push')
+  await $.tool.call({ tool: 'Bash', command: 'git fetch && git status' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain('fetched')
+  await ui.unmount()
+})
+
+test('unknown git verbs count as writers and read-only commands skip git work', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['README.md', 'file'], ['gone.txt', 'file']] }, status: '## main\0', numstat: '' }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  const statuses = () => ran.filter(a => a[0] === 'git' && a.includes('status')).length
+  let before = statuses()
+  await $.tool.call({ tool: 'Bash', command: 'cat README.md' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'git status' } as any)
+  await clock.settle()
+  expect(statuses()).toBe(before)
+  expect(ran.some(a => a[0] === 'find')).toBe(false)
+  w.dirs[root] = [['README.md', 'file']]
+  before = statuses()
+  await $.tool.call({ tool: 'Bash', command: 'git clean -fd' } as any)
+  await clock.settle()
+  expect(statuses()).toBeGreaterThan(before)
+  expect(ran.some(a => a[0] === 'find')).toBe(true)
+  expect(await texts(ui)).not.toContain('gone.txt')
+  await ui.unmount()
+})
+
+test('a written file whose name holds a newline still shimmers', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/scratch'
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a\nb.ts', 'file'], ['c.txt', 'file']] }, status: '', numstat: '', find: `${root}/a\nb.ts\0` }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await $.tool.call({ tool: 'Bash', command: 'touch "a\nb.ts"' } as any)
+  await clock.settle()
+  expect(ran.find(a => a[0] === 'find')).toContain('-print0')
+  expect(await texts(ui)).toContain(shimmer('a\nb.ts', 'orange'))
+  await ui.unmount()
+})
+
+test('Windows: a commit run through the PowerShell tool shows as git activity', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = 'C:/Users/k/proj'
+  const w: World = { os: 'win32', env: { OS: 'Windows_NT', USERPROFILE: 'C:\Users\k' }, cwd: 'C:\Users\k\proj', top: root, dirs: { [root]: [['a.txt', 'file']] }, status: '## main\0', numstat: '', heads: ['abc1234def0', 'fed4321cba9'] }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: 'C:\Users\k\proj', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await $.tool.call({ tool: 'PowerShell', command: 'git commit -m real' } as any)
+  await clock.settle()
+  const shown = await texts(ui)
+  expect(shown).toContain('committed')
+  expect(shown).toContain('fed4321')
+  await ui.unmount()
+})
+
+test('files a Grep or Glob search returns shimmer as reads, relative names resolved against the cwd', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }
+  w.tool = e => (e.tool === 'Grep' ? { result: { numFiles: 1, filenames: ['sub/b.ts'] } } : e.tool === 'Glob' ? { result: { numFiles: 1, filenames: [`${root}/a.ts`] } } : undefined)
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  await $.tool.call({ tool: 'Grep', pattern: 'x' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('b.ts', 'purple'))
+  await $.tool.call({ tool: 'Glob', pattern: '*.ts' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(shimmer('a.ts', 'purple'))
+  await ui.unmount()
+})
