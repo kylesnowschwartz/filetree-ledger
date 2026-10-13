@@ -51,7 +51,7 @@ async function recordSpawn($: EngineInterface, e: AgentSpawnInput, agentId: stri
 async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e: ToolCallInput, result: unknown): Promise<void> {
   const edit = editResultOf(String(e.tool), result)
   if (!edit || isStaged(edit)) return
-  const file = editedFile(edit, e)
+  const file = editedFile(edit)
   if (!file) return
   const lines = countChange(edit)
   await changeLedger($, l => addEdit(l, { id, turn: turnForAuthor(l, author), author, tool: edit.tool, file, lines }))

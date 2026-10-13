@@ -1,4 +1,4 @@
-import type { BuiltinToolResults, ToolCallInput } from 'claude-code'
+import type { BuiltinToolResults } from 'claude-code'
 
 import { posix } from '../tree'
 
@@ -27,9 +27,7 @@ export function isStaged(edit: EditResult): boolean {
 }
 
 // The result's path is absolute where the argument may be relative, and the tree's ids are absolute.
-export function editedFile(edit: EditResult, e: ToolCallInput): string | undefined {
-  const named = edit.tool === 'NotebookEdit' ? edit.result.notebook_path : edit.result.filePath
-  const argued = ['file_path' in e ? e.file_path : undefined, 'notebook_path' in e ? e.notebook_path : undefined]
-  const path = [named, ...argued].find((p): p is string => typeof p === 'string' && p !== '')
-  return path === undefined ? undefined : posix(path)
+export function editedFile(edit: EditResult): string | undefined {
+  const path = edit.tool === 'NotebookEdit' ? edit.result.notebook_path : edit.result.filePath
+  return typeof path === 'string' && path !== '' ? posix(path) : undefined
 }

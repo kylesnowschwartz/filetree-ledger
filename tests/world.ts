@@ -108,7 +108,10 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     }
     return ok('')
   })
-  on('tool.call', (_$: any, e: any) => (w.tool?.(e) ?? { result: { stdout: '', stderr: '' } }) as any)
+  // An edit tool's result names its file by the absolute path it was given.
+  const answer = (e: any) =>
+    e.tool === 'NotebookEdit' ? { result: { notebook_path: e.notebook_path } } : e.tool === 'Edit' || e.tool === 'Write' ? { result: { filePath: e.file_path } } : { result: { stdout: '', stderr: '' } }
+  on('tool.call', (_$: any, e: any) => (w.tool?.(e) ?? answer(e)) as any)
   on('prompt.submit', (_$: any, e: any) => ({ text: e.text, context: e.context }))
   return clock
 }

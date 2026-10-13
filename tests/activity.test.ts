@@ -34,6 +34,27 @@ test('NotebookEdit refreshes git and lists the notebook folder', { timeoutMs: 20
   await ui.unmount()
 })
 
+test('an edit given a relative file_path refreshes git and lists the folder of the absolute path its result names', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const clock = world(on, {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main\0 M src/a.ts\0', numstat: '3\t1\tsrc/a.ts\0',
+    tool: e => ({ result: { filePath: `${root}/${e.file_path}`, oldString: 'a', newString: 'b', structuredPatch: [] } }),
+  }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const before = ran.filter(a => a[0] === 'git' && a.includes('status')).length
+  await $.tool.call({ tool: 'Edit', file_path: 'src/a.ts', old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  expect(ran.filter(a => a[0] === 'git' && a.includes('status')).length).toBeGreaterThan(before)
+  const shown = await texts(ui)
+  expect(shown).toContain('a.ts')
+  expect(shown).toContain('+3')
+  await ui.unmount()
+})
+
 test('a background git push stays running until its task notification arrives', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'

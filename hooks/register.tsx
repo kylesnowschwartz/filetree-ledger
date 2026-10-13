@@ -7,6 +7,7 @@ import { BRANCH_ICON, chainOf, type GitAction, gitActions, readOnly, readTargets
 import type { RowSpec, RowsProps, Seg } from './rows'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './icons'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
+import { editedFile, editResultOf } from './ledger/result'
 import {
   age,
   ancestorsOf,
@@ -1152,12 +1153,8 @@ export const register: Register = (on, options) => {
       })()
       if (follow && /(^|[;&|\s])(cd|pushd|popd)(\s|$)/.test(command)) $.clock.after(400, () => void followCwd($))
     } else {
-      const file =
-        'file_path' in e && typeof e.file_path === 'string'
-          ? e.file_path
-          : 'notebook_path' in e && typeof e.notebook_path === 'string'
-            ? e.notebook_path
-            : ''
+      const edit = editResultOf(tool, result.result)
+      const file = edit && editedFile(edit)
       if (file) void touched($, [file], 'orange', showWrites)
     }
     return result

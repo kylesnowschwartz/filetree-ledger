@@ -1,4 +1,3 @@
-import type { ToolCallInput } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { editText, fileText, treeBadges, turnsText } from '../hooks/ledger/badge'
@@ -30,13 +29,13 @@ test('line counts come from the diff the tool applied, not from its arguments', 
   expect(countChange({ tool: 'NotebookEdit', result: { new_source: 'x', old_source: 'y' } })).toBe(null)
 })
 
-test('an edit names its file by the absolute path in the result, not the relative path in its arguments', () => {
-  const edit: ToolCallInput = { tool: 'Edit', tool_use_id: 'e1', file_path: 'src/b.ts', old_string: 'a', new_string: 'b' }
+test('an edit names its file by the absolute path in the result, and a result without one names none', () => {
   const edited = editResultOf('Edit', { filePath: '/home/k/proj/src/b.ts', structuredPatch: [] })
-  expect(edited && editedFile(edited, edit)).toBe('/home/k/proj/src/b.ts')
-  const notebookEdit: ToolCallInput = { tool: 'NotebookEdit', tool_use_id: 'n1', notebook_path: 'n.ipynb', new_source: 'x' }
+  expect(edited && editedFile(edited)).toBe('/home/k/proj/src/b.ts')
   const notebook = editResultOf('NotebookEdit', { notebook_path: '/home/k/proj/n.ipynb' })
-  expect(notebook && editedFile(notebook, notebookEdit)).toBe('/home/k/proj/n.ipynb')
+  expect(notebook && editedFile(notebook)).toBe('/home/k/proj/n.ipynb')
+  const unnamed = editResultOf('Write', { type: 'create', content: 'x' })
+  expect(unnamed && editedFile(unnamed)).toBeUndefined()
   expect(editResultOf('Bash', {})).toBeUndefined()
 })
 
