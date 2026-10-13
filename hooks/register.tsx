@@ -12,6 +12,7 @@ import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
 import { createHost } from './host/host'
+import { readSettings, type Settings } from './settings/settings'
 import { createViewport, keepTop } from './pane/viewport'
 import { createPaneInput, type PaneActions } from './pane/input'
 import { type PaneInput, renderPane } from './pane/view'
@@ -35,32 +36,26 @@ const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
 const AGE_TICK_MS = 60_000
 
+// Replaced by the options when the hooks module registers.
+let settings: Settings = readSettings(undefined)
 let ageTick: Timer | null = null
-let glyphSetting = 'auto'
-let openWithSetting = ''
 let follow = true
-let followClaude = true
-let showReads = true
-let showWrites = true
 let lastSync = 0
 let noDock = false
 let lastRoot = ''
 // The git dir whose index and HEAD SessionStart asked to watch; empty when it found none.
 let watchedGitDir = ''
-let sizeDefault = false
-let showAge = false
-let showHints = true
 const host = createHost()
 const lister = createLister()
 const refresher = createRefresher()
 const viewport = createViewport()
-const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, followClaude, viewport.view.from))
+const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, settings.followClaude, viewport.view.from))
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, host })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
-const opener = createOpener({ previewer, openWith: () => openWithSetting })
+const opener = createOpener({ previewer, openWith: () => settings.openWith })
 const paneInput = createPaneInput({ lister, previewer, opener, viewport, pane: PANE })
 const scanner = createScanner({
   lister,
@@ -70,7 +65,7 @@ const scanner = createScanner({
   sizer,
   searcher,
   previewer,
-  shows: () => ({ reads: showReads, writes: showWrites }),
+  shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),
   activityLog,
   follows: () => follow,
 })
@@ -140,7 +135,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   lastRoot = root
   searcher.forget()
   sizer.cancel()
-  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : sizeDefault }))
+  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : settings.sizeDefault }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
   else if (!noDock) await $.ui.open({ id: PANE, title })
@@ -262,16 +257,8 @@ function shortPath(path: string): string {
 }
 
 export const register: Register = (on, options) => {
-  glyphSetting = typeof options?.glyphs === 'string' ? options.glyphs : 'auto'
-  const activity = typeof options?.activity === 'string' ? options.activity : 'reads and writes'
-  showReads = activity.includes('reads')
-  showWrites = activity.includes('writes')
-  followClaude = options?.follow !== 'off'
-  sizeDefault = options?.column === 'size'
-  showAge = options?.column === 'age'
-  showHints = options?.hints !== 'off'
-  openWithSetting = typeof options?.open === 'string' ? options.open : ''
-  noDock = options?.start === 'off'
+  settings = readSettings(options)
+  noDock = !settings.opensAtStart
   registerLedger(on)
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'filetree', description: 'Show the file tree; args: [path] (no path = cwd)' })
@@ -291,7 +278,7 @@ export const register: Register = (on, options) => {
       await themeWatcher.load(ioFor($))
       themeWatcher.watch(ioFor($))
       ageTick?.cancel()
-      ageTick = showAge ? $.clock.every(AGE_TICK_MS, () => $.ui.invalidate('ui.render')) : null
+      ageTick = settings.showAge ? $.clock.every(AGE_TICK_MS, () => $.ui.invalidate('ui.render')) : null
       const t = await get($)
       if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
       if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
@@ -322,7 +309,7 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const result = await next(e)
-    if (result.deny || result.isError || e.tool !== 'Read' || !showReads) return result
+    if (result.deny || result.isError || e.tool !== 'Read' || !settings.showReads) return result
     void scanner.touched(ioFor($), [posix(e.file_path)], 'purple', true)
     return result
   })
@@ -330,7 +317,7 @@ export const register: Register = (on, options) => {
   // Grep and Glob are not in every build's tool types, so the matcher is a pattern on the name.
   on('tool.call', { tool: /^(?:Grep|Glob)$/ }, async ($, e, next) => {
     const result = await next(e)
-    if (result.deny || result.isError || !showReads) return result
+    if (result.deny || result.isError || !settings.showReads) return result
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
@@ -419,7 +406,7 @@ export const register: Register = (on, options) => {
       const { Box: Empty } = $.ui.resolve(e)
       return <Empty />
     }
-    const unicode = glyphSetting === 'plain' || (glyphSetting === 'auto' && (host.noNerd || e.surface === 'desktop'))
+    const unicode = settings.glyphs === 'plain' || (settings.glyphs === 'auto' && (host.noNerd || e.surface === 'desktop'))
     const el = $.ui.resolve(e)
     const { Client } = el
     const t = await get($)
@@ -438,10 +425,10 @@ export const register: Register = (on, options) => {
       bodyRows: e.props.scroll?.bodyRows,
       hovered: viewport.hovered,
       nativeScroll: viewport.nativeScroll,
-      followClaude,
+      followClaude: settings.followClaude,
       follow,
-      showHints,
-      showAge,
+      showHints: settings.showHints,
+      showAge: settings.showAge,
       pointer: host.pointer,
       shortPath,
       button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,
