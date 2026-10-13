@@ -9,12 +9,13 @@ import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './glyphs/icon
 import { FONT_SCRIPT } from './glyphs/font'
 import { SHIMMER, TONES } from './flash/tones'
 import { createFlasher } from './flash/flash'
-import { createActivityLog, type Outcome } from './activity/log'
+import { createActivityLog } from './activity/log'
 import { createScanner, type Job, type Since } from './scan/scan'
+import { failAll, outcomes, type Pending, proven } from './scan/outcomes'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
-import { createRefresher, detectRepo, git } from './repo/repo'
+import { createRefresher, detectRepo, git, headOf } from './repo/repo'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
@@ -30,7 +31,6 @@ import {
 } from './tree/model'
 import { type GitAction, gitActions } from './shell/git-actions'
 import { readOnly, readTargets } from './shell/reads'
-import { chainOf } from './shell/segments'
 import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, rootOfDisk, underAny, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
@@ -158,6 +158,7 @@ function ioFor($: EngineInterface): Io {
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
     ui: { toast: text => $.ui.toast(text), shortPath },
+    session: { cwd: () => cwdOf($) },
     tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
 }
@@ -289,49 +290,7 @@ async function followCwd($: EngineInterface): Promise<boolean> {
   return true
 }
 
-type Pending = { actions: GitAction[]; ids: number[]; command: string; head: string }
 type Background = { p: Pending | null; job: Job; reads: string[] }
-type GitOperation = NonNullable<BuiltinToolResults['Bash']['gitOperation']>
-
-const PROOF: Record<string, (op: GitOperation) => boolean> = {
-  push: op => Boolean(op.push),
-  merge: op => op.branch?.action === 'merged',
-  rebase: op => op.branch?.action === 'rebased',
-  'pr create': op => op.pr?.action === 'created',
-  'pr merge': op => op.pr?.action === 'merged',
-  'pr comment': op => op.pr?.action === 'commented',
-}
-
-async function headOf($: EngineInterface, cwd: string): Promise<string> {
-  try {
-    const run = await git(ioFor($), cwd, ['rev-parse', 'HEAD'], 5_000)
-    return run.exitCode === 0 ? run.stdout.trim() : ''
-  } catch {
-    return ''
-  }
-}
-
-async function outcomes($: EngineInterface, p: Pending, ok: boolean, op: GitOperation | undefined): Promise<Outcome[]> {
-  const chain = chainOf(p.command)
-  const after = p.actions.some(a => a.verb === 'commit') && !op?.commit ? await headOf($, (await get($)).root || (await cwdOf($))) : ''
-  return p.actions.map(a => {
-    if (a.verb === 'commit') {
-      const sha = op?.commit?.sha || (after && after !== p.head ? after : '')
-      return sha ? { state: 'done', label: a.done, detail: sha.slice(0, 7) } : { state: 'failed', label: `${a.verb} failed`, detail: '' }
-    }
-    if ((op && PROOF[a.verb]?.(op)) || (ok && chain.and)) return { state: 'done', label: a.done, detail: '' }
-    if (!ok && chain.and && chain.size === 1) return { state: 'failed', label: `${a.verb} failed`, detail: '' }
-    return { state: 'done', label: `ran ${a.kind}`, detail: '' }
-  })
-}
-
-function failAll(p: Pending): Outcome[] {
-  return p.actions.map(a => ({ state: 'failed', label: `${a.verb} failed`, detail: '' }))
-}
-
-function proven(p: Pending | null, results: Outcome[]): GitAction[] {
-  return p ? p.actions.filter((_, i) => results[i]?.state !== 'failed') : []
-}
 
 function taskEnds(text: string): [string, string][] {
   return [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(m => {
@@ -348,7 +307,7 @@ async function settleBackground($: EngineInterface, text: string): Promise<void>
     if (!task) continue
     background.delete(id)
     const ok = status === 'completed'
-    const results = task.p ? await outcomes($, task.p, ok, undefined) : []
+    const results = task.p ? await outcomes(ioFor($), task.p, ok, undefined) : []
     if (task.p) await activityLog.finish(ioFor($), task.p, results)
     if (showReads) scanner.queueReads(task.reads)
     scanner.schedule(ioFor($), { ...task.job, actions: proven(task.p, results) })
@@ -757,7 +716,7 @@ export const register: Register = (on, options) => {
     const quiet = !actions.length && readOnly(command)
     const since = await sinceNow($, shell && !quiet)
     const before = actions.some(a => a.verb === 'commit') ? await get($) : null
-    const head = before?.top ? await headOf($, before.root) : ''
+    const head = before?.top ? await headOf(ioFor($), before.root) : ''
     const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(ioFor($), actions), command, head } : null
     let result: Awaited<ReturnType<typeof next>>
     try {
@@ -781,7 +740,7 @@ export const register: Register = (on, options) => {
       const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
       if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
       else void (async () => {
-        const results = pending ? await outcomes($, pending, !result.isError, out.gitOperation) : []
+        const results = pending ? await outcomes(ioFor($), pending, !result.isError, out.gitOperation) : []
         if (pending) await activityLog.finish(ioFor($), pending, results)
         scanner.queueReads(reads)
         scanner.schedule(ioFor($), { ...job, actions: proven(pending, results) })

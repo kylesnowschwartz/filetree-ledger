@@ -22,6 +22,15 @@ export async function detectRepo(io: Pick<Io, 'process' | 'tree'>): Promise<void
   await io.tree.patch(cur => (cur.root === t.root ? { top, prefix } : {}))
 }
 
+export async function headOf(io: Pick<Io, 'process'>, cwd: string): Promise<string> {
+  try {
+    const run = await git(io, cwd, ['rev-parse', 'HEAD'], 5_000)
+    return run.exitCode === 0 ? run.stdout.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
 export async function gitPaths(io: Pick<Io, 'process'>, root: string, prefix: string, committed: boolean): Promise<string[]> {
   const map = mapper(root, prefix)
   try {

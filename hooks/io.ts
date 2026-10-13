@@ -24,6 +24,10 @@ export type Io = {
     get(): Promise<Activity[]>
     update(fn: (list: Activity[]) => Activity[]): Promise<void>
   }
+  session: {
+    // The session directory, with forward slashes.
+    cwd(): Promise<string>
+  }
   tree: {
     get(): Promise<FileTree>
     patch(fn: (t: FileTree) => Partial<FileTree>): Promise<void>
