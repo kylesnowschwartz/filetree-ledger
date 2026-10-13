@@ -35,6 +35,13 @@ test('a tree stored with counts as number lists reads as empty', { timeoutMs: 20
   expect(shown).not.toContain('ghost.ts')
 })
 
+test('a tree stored with the flash as four separate fields reads as empty', { timeoutMs: 20_000 }, async ($, on) => {
+  const { flash: _, ...rest } = emptyTree(ROOT)
+  const shown = await shownAfterStart($, on, { ...rest, shape: 2, nodes: [ghost], flash: [], flashDim: [], flashOn: false, flashTones: {} })
+  expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
+  expect(shown).not.toContain('ghost.ts')
+})
+
 const pushing = { id: 1, label: 'pushing', state: 'running', detail: '', at: 1_800_000_000_000, tone: 'teal', nerd: 'x', plain: 'x' }
 
 test('an activity list stored with each kind as one string reads as empty', { timeoutMs: 20_000 }, async ($, on) => {

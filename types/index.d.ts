@@ -37,6 +37,15 @@ export type Activity = {
   plain: string
 }
 
+export type Flash = {
+  // The rows a tool touched, shimmering in full.
+  bright: string[]
+  // Folders the flash opened to show a touched row, shimmering dim.
+  dimmed: string[]
+  // Each shimmering row's tone.
+  tones: Record<string, Tone>
+}
+
 export type FileTree = {
   // The layout the storing build wrote; a reader with another layout reads the tree as empty.
   shape: number
@@ -59,10 +68,8 @@ export type FileTree = {
   branch: Branch | null
   // A folder's changed files below it, by kind of change.
   counts: Record<string, FileCounts>
-  flash: string[]
-  flashDim: string[]
-  flashOn: boolean
-  flashTones: Record<string, Tone>
+  // The rows shimmering after a tool touched them; null when none are.
+  flash: Flash | null
   scroll: number | null
   preview: string
   previewTop: number

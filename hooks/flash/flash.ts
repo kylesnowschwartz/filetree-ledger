@@ -28,12 +28,9 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
     await io.tree.patch(cur => {
       if (cur.root !== root) return {}
       const open = new Set(cur.expanded)
-      const bright = new Set([...(cur.flashOn ? cur.flash.filter(id => !unique.includes(id)) : []), ...unique])
-      const dim = new Set<string>()
-      const all: Record<string, Tone> = cur.flashOn ? { ...cur.flashTones } : {}
-      if (cur.flashOn) {
-        for (const id of cur.flashDim) dim.add(id)
-      }
+      const bright = new Set([...(cur.flash?.bright.filter(id => !unique.includes(id)) ?? []), ...unique])
+      const dim = new Set(cur.flash?.dimmed)
+      const all: Record<string, Tone> = { ...cur.flash?.tones }
       for (const id of unique) {
         const tone = tones[id] ?? 'orange'
         all[id] = tone
@@ -50,10 +47,7 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
       }
       for (const id of bright) dim.delete(id)
       return {
-        flash: [...bright],
-        flashDim: [...dim],
-        flashOn: true,
-        flashTones: all,
+        flash: { bright: [...bright], dimmed: [...dim], tones: all },
         expanded: [...open],
         ...keepTop(cur, [...open]),
       }
@@ -62,7 +56,7 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
     blink = io.clock.after(FLASH_MS, () => {
       if (generation !== mine) return
       blink = null
-      void io.tree.patch(cur => (generation === mine ? { flash: [], flashDim: [], flashOn: false, flashTones: {} } : {}))
+      void io.tree.patch(cur => (generation === mine ? { flash: null } : {}))
     })
   }
 

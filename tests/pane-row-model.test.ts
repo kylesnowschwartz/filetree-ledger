@@ -14,11 +14,11 @@ const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { edited?:
   rowContext({ ...emptyTree('/r'), ...tree }, { theme, edited: o.edited ?? {}, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
 
 test('focus: the cursor, or the last flashed file while following Claude, never the branch row', async () => {
-  const t = { ...emptyTree('/r'), cursor: '/r/c', flashOn: true, flash: ['/r/a', '/r/b', BRANCH_ROW] }
+  const t = { ...emptyTree('/r'), cursor: '/r/c', flash: { bright: ['/r/a', '/r/b', BRANCH_ROW], dimmed: [], tones: {} } }
   expect(focusOf(t, true)).toBe('/r/b')
   expect(focusOf(t, false)).toBe('/r/c')
-  expect(focusOf({ ...t, flashOn: false }, true)).toBe('/r/c')
-  expect(focusOf({ ...t, flash: [BRANCH_ROW] }, true)).toBe('/r/c')
+  expect(focusOf({ ...t, flash: null }, true)).toBe('/r/c')
+  expect(focusOf({ ...t, flash: { ...t.flash, bright: [BRANCH_ROW] } }, true)).toBe('/r/c')
 })
 
 test('clean drops undefined fields, and folder counts show only the kinds present', async () => {
@@ -59,7 +59,7 @@ test('a file under an untracked folder reads as untracked; size mode shows sizes
 })
 
 test('a flashed row shimmers in its tone; a dimmed ancestor shimmers dim; a long name is cut to the width', async () => {
-  const ctx = context({ flashOn: true, flash: ['/r/a/b.ts'], flashDim: ['/r/a'], flashTones: { '/r/a/b.ts': 'purple' } }, { width: 24 })
+  const ctx = context({ flash: { bright: ['/r/a/b.ts'], dimmed: ['/r/a'], tones: { '/r/a/b.ts': 'purple' } } }, { width: 24 })
   const lit = rowSpec(row(node('/r/a/b.ts')), ctx)
   expect(lit.left[3]).toEqual({ t: 'b.ts', sh: 'purple', dim: false, b: true })
   const dim = rowSpec(row(node('/r/a', 'dir')), ctx)

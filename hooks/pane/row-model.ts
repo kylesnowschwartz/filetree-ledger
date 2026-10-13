@@ -28,8 +28,8 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' |
   return {
     t,
     ...o,
-    bright: new Set(t.flashOn ? t.flash : []),
-    dimmed: new Set(t.flashOn ? t.flashDim : []),
+    bright: new Set(t.flash?.bright),
+    dimmed: new Set(t.flash?.dimmed),
     ignored: new Set(t.ignored),
     untracked: new Set(t.untrackedDirs),
   }
@@ -37,7 +37,7 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' |
 
 // The row the window centres on: the last flashed file while the view follows Claude, else the cursor.
 export function focusOf(t: FileTree, followClaude: boolean): string {
-  return followClaude && t.flashOn ? ([...t.flash].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
+  return followClaude && t.flash ? ([...t.flash.bright].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
 }
 
 export function clean(segs: Seg[]): Seg[] {
@@ -64,7 +64,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const gitColor = status === 'D' || status === 'U' ? theme.urgent : status ? (GIT_COLOR[status] ?? theme.muted) : undefined
   const isBright = bright.has(n.id)
   const isDim = !isBright && dimmed.has(n.id)
-  const tone = t.flashTones[n.id] ?? 'orange'
+  const tone = t.flash?.tones[n.id] ?? 'orange'
   const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
   const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
   const loc = t.diff[n.id]

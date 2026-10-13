@@ -90,7 +90,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
-  const following = followClaude && t.flashOn
+  const following = followClaude && t.flash !== null
   const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
   input.onPlaced({ from, max })
   if (t.showSize) input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
@@ -114,7 +114,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     if (!t.top || !t.branch) return null
     const b = t.branch
     const isFlash = bright.has(BRANCH_ROW)
-    const tone = t.flashTones[BRANCH_ROW] ?? 'teal'
+    const tone = t.flash?.tones[BRANCH_ROW] ?? 'teal'
     const label = b.head
     return (
       <Box flexDirection="row" height={1} overflow="hidden">

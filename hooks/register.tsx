@@ -245,7 +245,7 @@ export const register: Register = (on, options) => {
       themeWatcher.watch(ioFor($))
       ageTick.restart(ioFor($), settings.showAge)
       const t = await get($)
-      if (t.flashOn) await patch($, () => ({ flash: [], flashDim: [], flashOn: false, flashTones: {} }))
+      if (t.flash) await patch($, () => ({ flash: null }))
       if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
