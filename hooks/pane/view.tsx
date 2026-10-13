@@ -150,7 +150,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     const tone = a.state === 'failed' ? 'red' : a.tone
     const color = TONES[tone]?.solid ?? theme.accent
     const icon = unicode ? a.plain : a.nerd
-    const hash = a.state === 'done' && a.kind === 'git commit' ? a.detail.split(' ')[0] ?? '' : ''
+    const hash = a.state === 'done' && a.kind.tool === 'git' && a.kind.command === 'commit' ? a.detail.split(' ')[0] ?? '' : ''
     return (
       <Box flexDirection="row" marginLeft={2}>
         <Text color={color}>{icon + ' '}</Text>

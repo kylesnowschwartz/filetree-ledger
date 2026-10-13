@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 
-import { gitActions } from '../hooks/shell/git-actions'
+import { gitActions, kindText } from '../hooks/shell/git-actions'
 import { readOnly, readTargets } from '../hooks/shell/reads'
 import { chainOf } from '../hooks/shell/segments'
 
-const kinds = (command: string) => gitActions(command).map(a => a.kind)
+const kinds = (command: string) => gitActions(command).map(a => kindText(a.kind))
 
 test('git and gh commands that change something become activities, one per command in a chain', () => {
   expect(kinds('git commit -m x')).toEqual(['git commit'])
@@ -31,8 +31,8 @@ test('a stash, a new branch or a new tag is an activity, unlike listing them', (
 })
 
 test('checkout with -- restores files, checkout of a branch switches', () => {
-  expect(gitActions('git checkout -- a.ts')[0]).toMatchObject({ kind: 'git checkout', verb: 'restore', done: 'restored' })
-  expect(gitActions('git checkout main')[0]).toMatchObject({ kind: 'git checkout', verb: 'checkout', done: 'checked out' })
+  expect(gitActions('git checkout -- a.ts')[0]).toMatchObject({ kind: { tool: 'git', command: 'checkout' }, verb: 'restore', done: 'restored' })
+  expect(gitActions('git checkout main')[0]).toMatchObject({ kind: { tool: 'git', command: 'checkout' }, verb: 'checkout', done: 'checked out' })
 })
 
 test('init and clone are marked as making a repo', () => {

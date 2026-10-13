@@ -150,7 +150,7 @@ export function createScanner(deps: ScanDeps) {
       const shown = new Set((await io.tree.get()).nodes.map(n => n.id))
       for (const x of paths) if (shown.has(x)) tones[x] = 'green'
     }
-    const pushLike = actions.find(a => ['push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'tag'].includes(a.verb) || a.kind.startsWith('gh '))
+    const pushLike = actions.find(a => ['push', 'pull', 'fetch', 'checkout', 'switch', 'branch', 'merge', 'rebase', 'tag'].includes(a.verb) || a.kind.tool === 'gh')
     if (pushLike) tones[BRANCH_ROW] = pushLike.tone
     else if (committed) tones[BRANCH_ROW] = 'green'
   }

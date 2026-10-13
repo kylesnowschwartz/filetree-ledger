@@ -4,7 +4,7 @@ import type { ButtonProps } from './button'
 import type { Activity, FileNode, FileTree, Theme } from '../types'
 import { FONT_SCRIPT } from './glyphs/font'
 import { createFlasher } from './flash/flash'
-import { createActivityLog } from './activity/log'
+import { createActivityLog, storedActivities } from './activity/log'
 import { createScanner } from './scan/scan'
 import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
@@ -95,11 +95,11 @@ function patch($: EngineInterface, fn: (t: FileTree) => Partial<FileTree>) {
 }
 
 async function activities($: EngineInterface): Promise<Activity[]> {
-  return (await $.state.get(ACTIVITY)).value ?? []
+  return storedActivities((await $.state.get(ACTIVITY)).value)
 }
 
 async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activity[]): Promise<void> {
-  await update($, ACTIVITY, cur => fn(cur ?? []).slice(-6))
+  await update($, ACTIVITY, cur => fn(storedActivities(cur)).slice(-6))
 }
 
 function paneActionsFor($: EngineInterface): PaneActions {

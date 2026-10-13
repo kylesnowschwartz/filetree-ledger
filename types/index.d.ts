@@ -22,9 +22,12 @@ export type GitLetter = 'U' | 'D' | 'M' | 'T' | 'R' | 'C' | 'A' | '?'
 // A flash colour; each has a bright and a dim palette.
 export type Tone = 'orange' | 'green' | 'teal' | 'blue' | 'purple' | 'cyan' | 'red'
 
+// The command an activity runs: the tool and the words after it, as in git commit or gh pr create.
+export type ActivityKind = { tool: 'git' | 'gh'; command: string }
+
 export type Activity = {
   id: number
-  kind: string
+  kind: ActivityKind
   label: string
   state: 'running' | 'done' | 'failed'
   detail: string

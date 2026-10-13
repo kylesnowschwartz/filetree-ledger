@@ -1,9 +1,9 @@
-import type { Tone } from '../../types'
+import type { ActivityKind, Tone } from '../../types'
 import { ICON } from '../glyphs/git'
 import { segments, stripGlobals } from './segments'
 
 export type GitAction = {
-  kind: string
+  kind: ActivityKind
   verb: string
   running: string
   done: string
@@ -48,6 +48,11 @@ const GH_VERBS: Record<string, Omit<GitAction, 'kind'>> = {
 
 const READ_ONLY_GIT = new Set(['status', 'log', 'diff', 'show', 'blame', 'rev-parse', 'ls-files', 'grep', 'describe', 'config', 'remote', 'reflog', 'shortlog', 'help', 'version', 'check-ignore'])
 
+// The command as typed, as in git commit.
+export function kindText(kind: ActivityKind): string {
+  return `${kind.tool} ${kind.command}`
+}
+
 export function gitVerb(tokens: string[]): number {
   let i = 1
   while (i < tokens.length && (tokens[i] ?? '').startsWith('-')) {
@@ -76,11 +81,11 @@ export function gitActions(command: string): GitAction[] {
       const rest = tokens.slice(i + 1)
       if (gitReadOnly(verb, rest)) continue
       const spec = verb === 'checkout' && rest.includes('--') ? GIT_VERBS.restore : GIT_VERBS[verb]
-      if (spec) out.push({ kind: `git ${verb}`, ...spec })
+      if (spec) out.push({ kind: { tool: 'git', command: verb }, ...spec })
     } else if (head === 'gh') {
       const pair = `${tokens[1] ?? ''} ${tokens[2] ?? ''}`
       const spec = GH_VERBS[pair]
-      if (spec) out.push({ kind: `gh ${pair}`, ...spec })
+      if (spec) out.push({ kind: { tool: 'gh', command: pair }, ...spec })
     }
   }
   return out

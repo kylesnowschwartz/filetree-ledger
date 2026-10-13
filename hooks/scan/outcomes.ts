@@ -3,7 +3,7 @@ import type { BuiltinToolResults } from 'claude-code'
 import type { Outcome } from '../activity/log'
 import type { Io } from '../io'
 import { headOf } from '../repo/repo'
-import type { GitAction } from '../shell/git-actions'
+import { type GitAction, kindText } from '../shell/git-actions'
 import { chainOf } from '../shell/segments'
 
 export type Pending = { actions: GitAction[]; ids: number[]; command: string; head: string }
@@ -28,7 +28,7 @@ export async function outcomes(io: Pick<Io, 'process' | 'session' | 'tree'>, p: 
     }
     if ((op && PROOF[a.verb]?.(op)) || (ok && chain.and)) return { state: 'done', label: a.done, detail: '' }
     if (!ok && chain.and && chain.size === 1) return { state: 'failed', label: `${a.verb} failed`, detail: '' }
-    return { state: 'done', label: `ran ${a.kind}`, detail: '' }
+    return { state: 'done', label: `ran ${kindText(a.kind)}`, detail: '' }
   })
 }
 

@@ -1,6 +1,6 @@
 import type { Activity } from '../../types'
 import type { Io } from '../io'
-import type { GitAction } from '../shell/git-actions'
+import { type GitAction, kindText } from '../shell/git-actions'
 
 const RUNNING_MAX_MS = 600_000
 const ACTIVITY_TTL_MS = 45_000
@@ -8,6 +8,13 @@ const ACTIVITY_TTL_MS = 45_000
 export type Outcome = { state: 'done' | 'failed'; label: string; detail: string }
 
 type ActivityIo = Pick<Io, 'activity' | 'clock'>
+
+// The activity list a stored value holds; a list an earlier build stored, with each kind as one
+// string, reads as empty.
+export function storedActivities(value: Activity[] | undefined): Activity[] {
+  const list = value ?? []
+  return list.every(a => typeof (a.kind as unknown) === 'object' && a.kind !== null) ? list : []
+}
 
 export function createActivityLog() {
   let lastId = 0
@@ -54,7 +61,7 @@ export function createActivityLog() {
   }
 
   function interrupt(io: Pick<Io, 'activity'>): Promise<void> {
-    return io.activity.update(cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${a.kind} interrupted` } : a)))
+    return io.activity.update(cur => cur.map(a => (a.state === 'running' ? { ...a, state: 'failed', label: `${kindText(a.kind)} interrupted` } : a)))
   }
 
   async function live(io: Pick<Io, 'activity'>, now: number): Promise<Activity[]> {
