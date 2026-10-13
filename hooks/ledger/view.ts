@@ -1,5 +1,5 @@
 import type { Ledger, LedgerEdit } from '../../types'
-import { inside, relative } from '../tree'
+import { inside, relative } from '../paths/posix'
 import { editText, fileText } from './badge'
 import { currentTurn, type FileEdits, filesOf, headlineOf, jumpTargetOf } from './model'
 

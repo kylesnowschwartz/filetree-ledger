@@ -3,7 +3,7 @@ import { type AgentSpawnInput, type CommandSpec, type EngineInterface, type On, 
 import type { EditAuthor, Ledger } from '../../types'
 import { countChange } from '../edits/diff'
 import { editedFile, editResultOf, isStaged } from '../edits/result'
-import { posix } from '../tree'
+import { posix } from '../paths/posix'
 import { treeBadges } from './badge'
 import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, emptyLedger, ledgerFrom, startTurn, turnForAuthor } from './model'
 import { ledgerView } from './view'

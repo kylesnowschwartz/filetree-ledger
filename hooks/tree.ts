@@ -1,5 +1,6 @@
 import type { Branch, FileNode, FileTree, Theme } from '../types'
 import { stronger } from './icons'
+import { ancestorsOf, dirname, inside, join, relative } from './paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
 export type Row = { node: FileNode; depth: number; open: boolean }
@@ -56,44 +57,11 @@ export function parseTheme(toml: string): Theme {
   }
 }
 
-export function join(dir: string, name: string): string {
-  return dir.endsWith('/') ? dir + name : `${dir}/${name}`
-}
-
-let drives = false
-
-export function dirname(path: string): string {
-  if (drives && /^[A-Za-z]:\/[^/]*$/.test(path)) return path.slice(0, 3)
-  const i = path.lastIndexOf('/')
-  return i <= 0 ? '/' : path.slice(0, i)
-}
-
-export function useDrives(on: boolean): void {
-  drives = on
-}
-
-export function drivesOn(): boolean {
-  return drives
-}
-
-export function posix(path: string): string {
-  if (!drives) return path
-  return path.replace(/\\/g, '/').replace(/^\/([A-Za-z])(\/|$)/, (_, d: string) => `${d.toUpperCase()}:/`)
-}
-
 export function dropBelow(nodes: FileNode[], dirs: string[]): FileNode[] {
   if (dirs.length === 0) return nodes
   const under = (id: string) => dirs.some(d => id !== d && inside(d, id))
   const gone = new Set(dirs)
   return nodes.filter(n => !under(n.id)).map(n => (gone.has(n.id) && n.loaded ? { ...n, loaded: false } : n))
-}
-
-export function isAbsolute(path: string): boolean {
-  return path.startsWith('/') || (drives && /^[A-Za-z]:\//.test(path))
-}
-
-export function inside(root: string, path: string): boolean {
-  return path === root || path.startsWith(root.endsWith('/') ? root : `${root}/`)
 }
 
 export function toNodes(dir: string, list: Entry[]): FileNode[] {
@@ -254,29 +222,6 @@ export function rollCounts(files: Record<string, Change>, root: string): Record<
     }
   }
   return out
-}
-
-export function underAny(id: string, set: Set<string>, root: string): boolean {
-  if (set.size === 0) return false
-  let cur = id
-  while (cur.length >= root.length) {
-    if (set.has(cur)) return true
-    const up = dirname(cur)
-    if (up === cur) break
-    cur = up
-  }
-  return false
-}
-
-export function ancestorsOf(id: string, root: string): string[] {
-  const out: string[] = []
-  if (!root) return out
-  for (let dir = dirname(id), prev = id; dir !== prev && dir !== root && inside(root, dir); prev = dir, dir = dirname(dir)) out.push(dir)
-  return out
-}
-
-export function relative(root: string, path: string): string {
-  return path === root ? '' : path.slice(root.endsWith('/') ? root.length : root.length + 1)
 }
 
 export function visibleRows(t: FileTree): Row[] {

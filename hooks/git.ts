@@ -1,4 +1,4 @@
-import { drivesOn, isAbsolute, posix } from './tree'
+import { drivesOn, posix, resolve } from './paths/posix'
 
 export type GitAction = {
   kind: string
@@ -192,25 +192,6 @@ const VALUE_OPTIONS: Record<string, RegExp> = {
   tree: /^-(L|I|P)$/,
   fd: /^-(d|E)$/,
   fdfind: /^-(d|E)$/,
-}
-
-function tidy(path: string): string {
-  const s = path.replace(/\/+$/, '')
-  return s === '' ? '/' : /^[A-Za-z]:$/.test(s) && isAbsolute(`${s}/`) ? `${s}/` : s
-}
-
-export function resolve(cwd: string, p: string, home = ''): string {
-  let path = posix(p)
-  if (home && (path === '~' || path.startsWith('~/'))) path = home + path.slice(1)
-  const drive = isAbsolute(path) && !path.startsWith('/') ? path.slice(0, 2) : ''
-  const parts = isAbsolute(path) ? [drive] : posix(cwd).replace(/\/+$/, '').split('/')
-  for (const seg of path.slice(drive.length).split('/')) {
-    if (!seg || seg === '.') continue
-    if (seg === '..') {
-      if (parts.length > 1) parts.pop()
-    } else parts.push(seg)
-  }
-  return tidy(parts.join('/'))
 }
 
 const WRITE_FLAGS = /^-(delete|exec|execdir|ok|okdir|fprint\w*|fls|x|X|-exec|-exec-batch)$/

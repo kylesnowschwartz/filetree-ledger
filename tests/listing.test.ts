@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { ancestorsOf } from '../hooks/tree'
+import { ancestorsOf } from '../hooks/paths/posix'
 import { fullscreen, paneProps, type Ran, texts, type World, world } from './world'
 
 test('after /clear the tree rebuilds itself, keeps a pinned folder, and an empty root never loops', { timeoutMs: 20_000 }, async ($, on) => {

@@ -3,38 +3,30 @@ import { LINUX_LAUNCH, openCommand, openWithCommand } from './open'
 import type { ButtonProps } from './button'
 
 import type { Activity, FileNode, FileTree, Theme } from '../types'
-import { BRANCH_ICON, chainOf, type GitAction, gitActions, readOnly, readTargets, resolve, TONES } from './git'
+import { BRANCH_ICON, chainOf, type GitAction, gitActions, readOnly, readTargets, TONES } from './git'
 import type { RowSpec, RowsProps, Seg } from './rows'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from './icons'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from './edits/result'
 import {
   age,
-  ancestorsOf,
   type Change,
   DEFAULT_THEME,
-  dirname,
   emptyTree,
   formatSize,
-  inside,
-  isAbsolute,
-  join,
   mapper,
   parseGit,
   parseNumstat,
   parseTheme,
-  posix,
-  relative,
   dropBelow,
-  useDrives,
   rollCounts,
   replaceChildren,
   rollUp,
   stamp,
   toNodes,
-  underAny,
   visibleRows,
 } from './tree'
+import { ancestorsOf, dirname, inside, isAbsolute, join, posix, relative, resolve, underAny, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const

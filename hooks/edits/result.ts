@@ -1,6 +1,6 @@
 import type { BuiltinToolResults } from 'claude-code'
 
-import { resolve } from '../git'
+import { resolve } from '../paths/posix'
 
 // The tools that change a file's content; each one's result reads as an EditResult. A hook's
 // matcher spells this pattern out, since validate lists only a literal matcher.
