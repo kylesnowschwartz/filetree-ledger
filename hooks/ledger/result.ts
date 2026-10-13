@@ -21,12 +21,6 @@ export function editResultOf(tool: string, result: unknown): EditResult | undefi
   return undefined
 }
 
-// The id of the subagent an Agent call spawned; a remote launch's result carries none.
-export function spawnedAgentId(result: unknown): string | undefined {
-  const fields: { agentId?: unknown } = fieldsOf(result)
-  return typeof fields.agentId === 'string' && fields.agentId ? fields.agentId : undefined
-}
-
 // A staged edit waits for the machine owner's review and leaves the file unchanged.
 export function isStaged(edit: EditResult): boolean {
   return edit.tool !== 'NotebookEdit' && edit.result.staged === true

@@ -51,6 +51,7 @@ function world(on: any, answer: Answer, toasts: string[] = []) {
     return ok('')
   })
   on('tool.call', (_$: any, e: any) => answer(e) as any)
+  on('agent.spawn', (_$: any, e: any) => ({ model: 'm', agentId: `ab12cd${e.tool_use_id}0123456789` }))
   on('classic.SessionStart', () => ({}))
   return clock
 }
@@ -60,6 +61,11 @@ const builtins: Answer = e => {
   if (e.tool === 'Agent') return { result: { agentId: `ab12cd${e.tool_use_id}0123456789` } }
   if (e.tool === 'Write') return { result: { type: 'create', filePath: e.file_path, content: e.content, structuredPatch: [], originalFile: null } }
   return { result: { filePath: e.file_path, structuredPatch: [hunk([' keep', '-old', '+new', '+more'])], originalFile: 'keep\nold\n' } }
+}
+
+// The engine starting a subagent for an Agent call, in the loop parentAgentId names (main when absent).
+function spawned($: Engine, tool_use_id: string, parentAgentId?: string) {
+  return $.agent.spawn({ tool_use_id, prompt: 'go', description: 'work', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'm', background: false, fork: false, ...(parentAgentId ? { parentAgentId } : {}) })
 }
 
 // A prompt typed at the composer, then the turn that carries it.
@@ -87,6 +93,7 @@ test('main and subagent edits land in the ledger tab by file, with turn, author,
   const written = await $.tool.call({ tool: 'Write', tool_use_id: 'w1', file_path: `${ROOT}/README.md`, content: 'a\nb\nc\n' } as any)
   expect(written).toMatchObject({ result: { type: 'create' } })
   await typed($, 'Delegate the refactor', 't2')
+  await spawned($, 'ag1')
   await $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'refactor', prompt: 'go' } as any)
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e-sub', agentId: 'ab12cdag10123456789', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
   await $.tool.call({ tool: 'Edit', tool_use_id: 'e-orphan', agentId: 'never-spawned', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
@@ -169,6 +176,7 @@ test('a background agent edit landing turns later keeps its spawn turn, and only
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
   await typed($, 'Spawn a background agent', 't1')
+  await spawned($, 'ag1')
   await $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'bg', prompt: 'go', run_in_background: true } as any)
   const notice = '<task-notification><task-id>x</task-id><status>completed</status></task-notification>'
   await $.prompt.submit({ text: notice, wait: false, origin: { kind: 'task-notification' } } as any)
@@ -198,4 +206,33 @@ test('a relative file_path badges the tree node the result names by its absolute
   const rows = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { t: string }[] }[]
   expect(rows.find(r => r.id === `${ROOT}/src/b.ts`)?.right.map(s => s.t).join('')).toContain(' +1 −1 T1')
   await ui.unmount()
+})
+
+test('a nested subagent edit made while its Agent calls still run has a row to jump to', { timeoutMs: 20_000 }, async ($, on) => {
+  const toasts: string[] = []
+  // A foreground Agent call answers only once the test lets it, after its subagent ran.
+  const answers: Record<string, () => void> = {}
+  const clock = world(on, e => (e.tool === 'Agent' ? new Promise(done => (answers[e.tool_use_id] = () => done(builtins(e)))) : builtins(e)), toasts)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await typed($, 'Delegate the refactor', 't1')
+  const outer = 'ab12cdag10123456789'
+  const inner = 'ab12cdag20123456789'
+  const outerCall = $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'refactor', prompt: 'go' } as any)
+  await spawned($, 'ag1')
+  const innerCall = $.tool.call({ tool: 'Agent', tool_use_id: 'ag2', agentId: outer, description: 'nested', prompt: 'go' } as any)
+  await spawned($, 'ag2', outer)
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-nested', agentId: inner, file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+
+  const pane = await ledgerPane($)
+  expect((await pane.find({ key: 'edit:e-nested' }))?.text).toBe('T1 sub:ab12cd Edit +2 −1 Delegate the refactor')
+  // The harness answers no transcript scroll, so a press that found its target reports the move it could not make.
+  await pane.press({ key: 'edit:e-nested' })
+  expect(toasts).toEqual(['Could not jump to the edit: no implementation for ui.scroll'])
+  await pane.unmount()
+  answers.ag2?.()
+  await innerCall
+  answers.ag1?.()
+  await outerCall
 })

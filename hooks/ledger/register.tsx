@@ -1,11 +1,11 @@
-import { type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
+import { type AgentSpawnInput, type CommandSpec, type EngineInterface, type On, type ToolCallInput, type ToolCallResult, update } from 'claude-code'
 
 import type { EditAuthor, Ledger } from '../../types'
 import { posix } from '../tree'
 import { treeBadges } from './badge'
 import { countChange } from './diff'
 import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, emptyLedger, ledgerFrom, startTurn, turnForAuthor } from './model'
-import { editedFile, editResultOf, isStaged, spawnedAgentId } from './result'
+import { editedFile, editResultOf, isStaged } from './result'
 import { ledgerView } from './view'
 
 const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
@@ -37,16 +37,15 @@ export function badgesFor(stored: unknown): Record<string, string> {
 // Bookkeeping runs after the call answered and never holds or changes it: the ledger observes.
 async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResult): Promise<void> {
   if (call.deny || call.isError || !e.tool_use_id) return
-  const author = authorOf(e.agentId)
-  if (e.tool === 'Agent') await recordSpawn($, e.tool_use_id, author, call.result)
-  else await recordEdit($, e.tool_use_id, author, e, call.result)
+  await recordEdit($, e.tool_use_id, authorOf(e.agentId), e, call.result)
 }
 
-async function recordSpawn($: EngineInterface, id: string, author: EditAuthor, result: unknown): Promise<void> {
-  const spawned = spawnedAgentId(result)
-  if (!spawned) return
+// Recorded once the subagent started, before any of its edits: a foreground Agent call answers
+// only after its subagent finished.
+async function recordSpawn($: EngineInterface, e: AgentSpawnInput, agentId: string): Promise<void> {
+  const author = authorOf(e.parentAgentId)
   const spawnedIn = author.kind === 'subagent' ? { spawnedIn: author.agentId } : {}
-  await changeLedger($, l => addSpawn(l, spawned, { id, ...spawnedIn, turn: turnForAuthor(l, author) }))
+  await changeLedger($, l => addSpawn(l, agentId, { id: e.tool_use_id, ...spawnedIn, turn: turnForAuthor(l, author) }))
 }
 
 async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e: ToolCallInput, result: unknown): Promise<void> {
@@ -88,10 +87,21 @@ export function registerLedger(on: On): void {
     return next(e)
   })
 
-  on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit|Agent)$/ }, async ($, e, next) => {
+  on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
     const call = await next(e)
     void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))
     return call
+  })
+
+  // Awaited so the subagent's first edit already finds its spawn. A remote agent has no local
+  // loop, so no edit names its id and it needs no record.
+  on('agent.spawn', async ($, e, next) => {
+    const spawn = await next(e)
+    const agentId = spawn.deny === undefined ? spawn.agentId : undefined
+    if (agentId && e.tool_use_id) {
+      await recordSpawn($, e, agentId).catch(err => $.ui.toast(`The session ledger could not record a subagent: ${reasonOf(err)}`))
+    }
+    return spawn
   })
 
   // A cleared or resumed conversation no longer draws the rows the old edits point at.
