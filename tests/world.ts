@@ -46,6 +46,7 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     return { value: w.cwd }
   })
   on('session.id', () => ({ value: 'test-session' }))
+  on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
   on('command.register', () => ({ value: undefined }))
   on('ui.open', (_$: any, e: any) => {
     observed.opens?.push(e)
@@ -149,4 +150,30 @@ export function storedEarlier(on: any, key: string, value: unknown): void {
     return next(e)
   })
   on('state.get', (_$: any, e: any, next: any) => (!written && e.plugin === 'filetree' && e.key === key ? { value: { value, version: 0 } } : next(e)))
+}
+
+// Empties the plugin's session values on empty(), as the engine does when a /clear ends the
+// session: each key reads as never written until the plugin writes it again. writes lists the
+// keys written since the last empty().
+export function clearsState(on: any): { empty(): void; writes: string[] } {
+  const emptied = new Set<string>()
+  const writes: string[] = []
+  on('state.set', (_$: any, e: any, next: any) => {
+    if (e.plugin === 'filetree') {
+      emptied.delete(e.key)
+      writes.push(e.key)
+    }
+    return next(e)
+  })
+  on('state.get', async (_$: any, e: any, next: any) => {
+    const read = await next(e)
+    return e.plugin === 'filetree' && emptied.has(e.key) ? { value: { ...read.value, value: undefined } } : read
+  })
+  return {
+    empty() {
+      for (const key of ['tree', 'theme', 'activity', 'ledger']) emptied.add(key)
+      writes.length = 0
+    },
+    writes,
+  }
 }

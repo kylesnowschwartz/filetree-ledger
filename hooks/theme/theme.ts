@@ -53,5 +53,10 @@ export function createThemeWatcher() {
     themePoll = themeMtime ? io.clock.every(THEME_POLL_MS, () => void load(io)) : null
   }
 
-  return { load, watch }
+  // Drops what the last load found, so the next one sets the theme even when the file is unchanged.
+  function forget(): void {
+    themeMtime = null
+  }
+
+  return { load, watch, forget }
 }

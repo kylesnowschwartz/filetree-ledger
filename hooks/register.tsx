@@ -155,6 +155,16 @@ async function followCwd($: EngineInterface): Promise<boolean> {
   return true
 }
 
+// Builds the tree and theme again, on the root the person chose, once per /clear: the engine
+// empties the session's values as the clear ends the old session.
+async function rebuildAfterClear($: EngineInterface): Promise<void> {
+  if (!rootChoice.owesRebuild) return
+  rootChoice.owesRebuild = false
+  themeWatcher.forget()
+  await themeWatcher.load(ioFor($))
+  themeWatcher.watch(ioFor($))
+  await reset($, rootChoice.followsCwd || !rootChoice.last ? await cwdOf($) : rootChoice.last)
+}
 
 async function exists($: EngineInterface, path: string): Promise<boolean> {
   try {
@@ -302,16 +312,14 @@ export const register: Register = (on, options) => {
 
   on('ui.message', async ($, e, next) => paneInput.onMessage(ioFor($), paneActionsFor($), e, next))
 
-  on('classic.SessionStart', async ($, e, next) => {
+  // A /clear starts a session in the same process with no session.start. The engine empties the
+  // session's values once the session.end hooks are done, and draws the pane again; that draw finds
+  // the tree without a root and rebuilds it, as does the next prompt when no pane draws. The draw
+  // asked for here covers values emptied before these hooks run.
+  on('session.end', { reason: 'clear' }, async ($, e, next) => {
+    rootChoice.owesRebuild = true
     const result = await next(e)
-    if (e.source === 'clear' || e.source === 'resume' || e.source === 'fork') {
-      void (async () => {
-        await themeWatcher.load(ioFor($))
-        const root = rootChoice.followsCwd || !rootChoice.last ? await cwdOf($) : rootChoice.last
-        const t = await get($)
-        if (t.root !== root || t.nodes.length === 0) await reset($, root)
-      })()
-    }
+    $.ui.invalidate('ui.render')
     return result
   })
 
@@ -331,7 +339,8 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     void scanner.settleBackground(ioFor($), e.text)
-    if (!(await followCwd($))) void syncer.sync(ioFor($))
+    if (rootChoice.owesRebuild) await rebuildAfterClear($)
+    else if (!(await followCwd($))) void syncer.sync(ioFor($))
     const t = await get($)
     const context = [...(e.context ?? [])]
     if (t.selected && (await exists($, t.selected))) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${t.selected}`)
@@ -376,6 +385,8 @@ export const register: Register = (on, options) => {
     const el = $.ui.resolve(e)
     const { Client } = el
     const t = await get($)
+    // Drawing is pure, so the rebuild runs once this draw is done.
+    if (rootChoice.owesRebuild && !t.root) $.clock.after(0, () => void rebuildAfterClear($).catch(() => undefined))
     const theme: Theme = (await $.state.get(THEME)).value ?? DEFAULT_THEME
     const edited = badgesFor((await $.state.get(LEDGER)).value)
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
