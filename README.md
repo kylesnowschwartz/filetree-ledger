@@ -57,6 +57,7 @@ Installed it as `filetree@filetree` before the repository was renamed? Nothing t
   <img src="media/filetree-ask.gif" alt="Selecting config.yaml in the tree and asking Claude what it changed there" width="800">
 
 - Line changes, dates or sizes in the right column: the `Σ` header button cycles them. Line changes show `+N -N` against HEAD for changed files and folders and nothing for unchanged rows; a new file shows its line count (text files up to 256 KB, the first 200 new files, counted within a second). Sizes: folders show their disk usage (`du`, or a summed listing on Windows), worked out in the background for the rows on screen and refreshed after Claude writes
+- Session edits: a file Claude changed in this session shows the lines it added and removed and the prompts that changed it, as `+N −N T1,T3`, and `/ledger` lists each edit by file, a row jumping to it in the transcript. The ledger counts only changes Claude makes with its file-editing tools (Edit, Write, MultiEdit and NotebookEdit); changes made through shell commands are not counted
 - Double-click a file to open it in its default app
 - On macOS, Space on a file shows it in Quick Look
 - Click to select, arrow keys to move through the tree
