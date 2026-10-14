@@ -211,19 +211,16 @@ test('follow off: reads, writes and folders Claude opens above the view never mo
   await ui.unmount()
 })
 
-test('watches only git metadata, copies paths, clears search, Home and End', { timeoutMs: 20_000 }, async ($, on) => {
+test('copies paths, clears search, Home and End, and a commit made outside Claude refreshes git status', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file'], ['b.txt', 'file'], ['c.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']] }, status: '## main\0', numstat: '' }, ran)
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file'], ['b.txt', 'file'], ['c.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']] }, status: '## main\0', numstat: '', mtimes: {} }
+  const clock = world(on, w, ran)
   const copied: string[] = []
   on('ui.copy', (_$: any, e: any) => {
     copied.push(e.text)
     return { value: { isCopied: true } }
   })
-  on('classic.SessionStart', () => ({}))
-  on('classic.FileChanged', () => ({}))
-  const started = await $.classic.SessionStart({ source: 'startup', cwd: root } as any)
-  expect((started as any).watchPaths).toEqual([`${root}/.git/index`, `${root}/.git/HEAD`])
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
@@ -245,37 +242,73 @@ test('watches only git metadata, copies paths, clears search, Home and End', { t
   await ui.post({ key: 'home' }, { in: 'rows' })
   await clock.settle()
   expect((await rowsOf()).active).toBe(`${root}/.git`)
-  const before = ran.filter(a => a.includes('status')).length
-  await $.classic.FileChanged({ file_path: `${root}/.git/index`, event: 'change' } as any)
-  await clock.advance(400)
-  expect(ran.filter(a => a.includes('status')).length).toBeGreaterThan(before)
+  const statuses = () => ran.filter(a => a.includes('status')).length
+  await clock.advance(4_000)
+  const before = statuses()
+  w.mtimes![`${root}/.git/index`] = 1_800_000_001_000
+  await clock.advance(2_100)
+  expect(statuses()).toBeGreaterThan(before)
+  const after = statuses()
+  await clock.advance(4_000)
+  expect(statuses()).toBe(after)
+  w.mtimes![`${root}/.git/HEAD`] = 1_800_000_002_000
+  await clock.advance(2_100)
+  expect(statuses()).toBeGreaterThan(after)
   await ui.unmount()
 })
 
-test('a file named HEAD or index in the project does not sync git; the git paths the session watches do', { timeoutMs: 20_000 }, async ($, on) => {
+test('a file named HEAD or index in the project does not sync git; the git dir a .git file points to does', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const gitdir = '/home/k/gitdirs/proj'
-  const clock = world(on, {
-    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## main\0', numstat: '',
-    dirs: { [root]: [['.git', 'file'], ['HEAD', 'file'], ['docs', 'dir']], [`${root}/docs`]: [['index', 'file']] },
+  const w: World = {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## main\0', numstat: '', mtimes: {},
+    dirs: { [root]: [['.git', 'file'], ['HEAD', 'file'], ['docs', 'dir']], [`${root}/docs`]: [['index', 'file']], [gitdir]: [['index', 'file'], ['HEAD', 'file']] },
     files: { [`${root}/.git`]: `gitdir: ${gitdir}\n` },
-  }, ran)
-  on('classic.SessionStart', () => ({}))
-  on('classic.FileChanged', () => ({}))
-  const started = await $.classic.SessionStart({ source: 'startup', cwd: root } as any)
-  expect((started as any).watchPaths).toEqual([`${gitdir}/index`, `${gitdir}/HEAD`])
+  }
+  const clock = world(on, w, ran)
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.advance(3_000)
   const statuses = () => ran.filter(a => a.includes('status')).length
   const before = statuses()
-  await $.classic.FileChanged({ file_path: `${root}/HEAD`, event: 'change' } as any)
-  await $.classic.FileChanged({ file_path: `${root}/docs/index`, event: 'change' } as any)
-  await clock.advance(400)
+  w.mtimes![`${root}/HEAD`] = 1_800_000_001_000
+  w.mtimes![`${root}/docs/index`] = 1_800_000_001_000
+  await clock.advance(4_100)
   expect(statuses()).toBe(before)
-  await $.classic.FileChanged({ file_path: `${gitdir}/HEAD`, event: 'change' } as any)
-  await clock.advance(400)
+  w.mtimes![`${gitdir}/HEAD`] = 1_800_000_001_000
+  await clock.advance(2_100)
   expect(statuses()).toBeGreaterThan(before)
+})
+
+test('the git poll survives the index going missing, and stops once the tree leaves the repo', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const other = '/home/k/notes'
+  const w: World = {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, status: '## main\0', numstat: '', mtimes: {},
+    dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']], [other]: [['n.md', 'file']] },
+  }
+  const clock = world(on, w, ran)
+  on('classic.CwdChanged', () => ({}))
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.advance(3_000)
+  const statuses = () => ran.filter(a => a.includes('status')).length
+  const before = statuses()
+  w.dirs[`${root}/.git`] = [['HEAD', 'file']]
+  await clock.advance(6_100)
+  expect(statuses()).toBe(before + 1)
+  w.dirs[`${root}/.git`] = [['index', 'file'], ['HEAD', 'file']]
+  await clock.advance(2_100)
+  expect(statuses()).toBe(before + 2)
+  expect(ran.filter(a => a[0] === 'toast')).toEqual([])
+  w.cwd = other
+  w.top = ''
+  await $.classic.CwdChanged({ old_cwd: root, new_cwd: other } as any)
+  await clock.advance(3_000)
+  const moved = statuses()
+  w.mtimes![`${root}/.git/index`] = 1_800_000_009_000
+  await clock.advance(4_100)
+  expect(statuses()).toBe(moved)
 })
 
 test('sidebar only: no pane in the default layout, and an inline pane closes itself', { timeoutMs: 20_000 }, async ($, on) => {

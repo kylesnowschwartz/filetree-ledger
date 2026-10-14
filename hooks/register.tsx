@@ -39,7 +39,6 @@ const PANE = 'filetree'
 let settings: Settings = readSettings(undefined)
 const host = createHost()
 const rootChoice = createRootChoice()
-const gitWatch = createGitWatch()
 const ageTick = createAgeTick()
 const lister = createLister()
 const refresher = createRefresher()
@@ -49,6 +48,7 @@ const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, host })
 const syncer = createSyncer({ lister, refresher, searcher })
+const gitWatch = createGitWatch({ syncer })
 const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
 const opener = createOpener({ previewer, openWith: () => settings.openWith })
@@ -138,6 +138,12 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   await lister.loadDirs(ioFor($), [root])
   await detectRepo(ioFor($))
   await refresher.refresh(ioFor($))
+  await watchRepo($)
+}
+
+// Polls the git index and HEAD of the repo the tree shows, and nothing outside a repo.
+async function watchRepo($: EngineInterface): Promise<void> {
+  await gitWatch.restart(ioFor($), (await get($)).top, host.home)
 }
 
 async function followCwd($: EngineInterface): Promise<boolean> {
@@ -210,6 +216,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))
+    await watchRepo($)
     if (t.query.trim()) await searcher.search(ioFor($), t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'size') await patch($, cur => ({ showSize: !cur.showSize }))
@@ -250,7 +257,10 @@ export const register: Register = (on, options) => {
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
       if (!t.root || t.nodes.length === 0 || (rootChoice.followsCwd && t.root !== cwd)) await reset($, cwd)
-      else if (rootChoice.docks) await $.ui.open({ id: PANE, title: `Files: ${t.root.split('/').pop() || t.root}` })
+      else {
+        if (rootChoice.docks) await $.ui.open({ id: PANE, title: `Files: ${t.root.split('/').pop() || t.root}` })
+        await watchRepo($)
+      }
     })()
     return next(e)
   })
@@ -302,20 +312,12 @@ export const register: Register = (on, options) => {
         if (t.root !== root || t.nodes.length === 0) await reset($, root)
       })()
     }
-    const watched = await gitWatch.watch(ioFor($), posix(e.cwd), host.home)
-    return watched.length ? { ...result, watchPaths: [...(result.watchPaths ?? []), ...watched] } : result
+    return result
   })
 
   on('classic.CwdChanged', async ($, e, next) => {
     const result = await next(e)
     void followCwd($)
-    return result
-  })
-
-  on('classic.FileChanged', async ($, e, next) => {
-    const result = await next(e)
-    const file = posix(e.file_path)
-    if (gitWatch.covers(file)) $.clock.after(300, () => void syncer.sync(ioFor($), true))
     return result
   })
 
