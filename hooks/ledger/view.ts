@@ -1,7 +1,7 @@
 import type { Ledger, LedgerEdit } from '../../types'
 import { inside, relative } from '../paths/posix'
 import { editText, fileText } from './badge'
-import { currentTurn, type FileEdits, filesOf, headlineOf, jumpTargetOf } from './model'
+import { currentTurn, type FileEdits, filesOf, headlineOf } from './model'
 
 const HOTKEYS = '123456789abcdefghijklmnopqrstuvwxyz'
 
@@ -43,6 +43,6 @@ function editRow(ledger: Ledger, edit: LedgerEdit, row: number): EditRow {
     text: editText(edit),
     headline: headlineOf(ledger, edit.turn),
     hotkey: HOTKEYS[row],
-    jumpTarget: jumpTargetOf(edit, ledger.spawnedBy),
+    jumpTarget: edit.jumpTarget ?? undefined,
   }
 }

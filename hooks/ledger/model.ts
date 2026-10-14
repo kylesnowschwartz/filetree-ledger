@@ -10,13 +10,24 @@ export function emptyLedger(): Ledger {
   return { prompts: [], promptsAwaitingTurn: [], edits: [], spawnedBy: {} }
 }
 
+// An edit as stored: one kept without a jump target reads with the one its agent's latest call gives.
+type StoredEdit = Omit<LedgerEdit, 'jumpTarget'> & Partial<Pick<LedgerEdit, 'jumpTarget'>>
+type StoredLedger = Omit<Ledger, 'edits'> & { edits: StoredEdit[] }
+
 // $.state outlives a reload of this code, so it can hold nothing yet or a ledger in a shape an
 // older version wrote; either reads as an empty ledger.
 export function ledgerFrom(stored: unknown): Ledger {
-  return isLedger(stored) ? stored : emptyLedger()
+  if (!isLedger(stored)) return emptyLedger()
+  const { edits } = stored
+  if (edits.every(isTargeted)) return { ...stored, edits }
+  return { ...stored, edits: edits.map(e => (isTargeted(e) ? e : { ...e, jumpTarget: jumpTargetOf(stored, e.id, e.author) })) }
 }
 
-function isLedger(stored: unknown): stored is Ledger {
+function isTargeted(edit: StoredEdit): edit is LedgerEdit {
+  return edit.jumpTarget !== undefined
+}
+
+function isLedger(stored: unknown): stored is StoredLedger {
   if (!stored || typeof stored !== 'object') return false
   const { prompts, promptsAwaitingTurn, edits, spawnedBy }: Partial<Record<keyof Ledger, unknown>> = stored
   return Array.isArray(prompts) && Array.isArray(promptsAwaitingTurn) && Array.isArray(edits) && Boolean(spawnedBy) && typeof spawnedBy === 'object'
@@ -73,10 +84,11 @@ export function rootCallOf(agentId: string, spawnedBy: Record<string, AgentCall>
   return parentId ? undefined : call
 }
 
-// A subagent's own tool rows are not drawn in the main transcript, so its edit lands on the
-// Agent call that spawned it.
-export function jumpTargetOf(edit: LedgerEdit, spawnedBy: Record<string, AgentCall>): string | undefined {
-  return edit.author.kind === 'main' ? edit.id : rootCallOf(edit.author.agentId, spawnedBy)?.id
+// A subagent's own tool rows are not drawn in the main transcript, so its edit lands on the main
+// loop's call that started it. Read as the edit is recorded, so a later SendMessage that wakes the
+// agent again leaves the edit on the call it came from.
+export function jumpTargetOf(ledger: Pick<Ledger, 'spawnedBy'>, id: string, author: EditAuthor): string | null {
+  return author.kind === 'main' ? id : (rootCallOf(author.agentId, ledger.spawnedBy)?.id ?? null)
 }
 
 // A background subagent's edit can land turns after its spawn; it belongs to the turn that spawned it.

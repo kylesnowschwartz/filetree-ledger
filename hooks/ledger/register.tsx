@@ -5,7 +5,7 @@ import { countChange } from '../edits/diff'
 import { editedFile, editResultOf, isStaged } from '../edits/result'
 import { posix } from '../paths/posix'
 import { treeBadges } from './badge'
-import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, ledgerFrom, startTurn, turnForAuthor } from './model'
+import { addEdit, addPromptAwaitingTurn, addSpawn, authorOf, jumpTargetOf, ledgerFrom, startTurn, turnForAuthor } from './model'
 import { isSavedKey, isWorthSaving, restoredLedger, savedKeyOf, savedLedgerOf, staleSavedKeys } from './saved'
 import { ledgerView } from './view'
 
@@ -87,7 +87,8 @@ async function noteCall($: EngineInterface, e: ToolCallInput, call: ToolCallResu
 }
 
 // Recorded once the subagent started, before any of its edits: a foreground Agent call answers
-// only after its subagent finished.
+// only after its subagent finished. A SendMessage that wakes a finished subagent starts it again
+// under its id, and that call takes the agent's later edits.
 async function recordSpawn($: EngineInterface, e: AgentSpawnInput, agentId: string): Promise<void> {
   const author = authorOf(e.parentAgentId)
   const spawnedIn = author.kind === 'subagent' ? { spawnedIn: author.agentId } : {}
@@ -100,7 +101,7 @@ async function recordEdit($: EngineInterface, id: string, author: EditAuthor, e:
   const file = editedFile(edit, cwd)
   if (!file) return
   const lines = countChange(edit)
-  await changeLedger($, l => addEdit(l, { id, turn: turnForAuthor(l, author), author, tool: edit.tool, file, lines }))
+  await changeLedger($, l => addEdit(l, { id, turn: turnForAuthor(l, author), author, tool: edit.tool, file, lines, jumpTarget: jumpTargetOf(l, id, author) }))
 }
 
 function reasonOf(err: unknown): string {
@@ -133,6 +134,7 @@ export function registerLedger(on: On): void {
     return next(e)
   })
 
+  // The ledger counts the file-editing tools' changes only; a shell command's writes are not counted.
   on('tool.call', { tool: /^(Edit|Write|MultiEdit|NotebookEdit)$/ }, async ($, e, next) => {
     const call = await next(e)
     void noteCall($, e, call).catch(err => $.ui.toast(`The session ledger could not record ${String(e.tool)}: ${reasonOf(err)}`))

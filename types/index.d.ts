@@ -108,9 +108,14 @@ export type LedgerEdit = {
   file: string
   // Null when the tool's result carries no diff to count.
   lines: LineCounts | null
+  // The main transcript row a press on the edit scrolls to: a main edit's own call; a subagent's,
+  // the main loop's call that started the agent the edit came from as the edit landed. Null when
+  // no such call is known.
+  jumpTarget: string | null
 }
 
-// An Agent call: its tool_use_id, the agent that made it (absent for the main loop), and its turn.
+// A call that started a subagent, an Agent call or a SendMessage that woke it: its tool_use_id,
+// the agent that made it (absent for the main loop), and its turn.
 export type AgentCall = { id: string; spawnedIn?: string; turn: number }
 
 export type Ledger = {
@@ -118,7 +123,7 @@ export type Ledger = {
   prompts: string[]
   promptsAwaitingTurn: string[]
   edits: LedgerEdit[]
-  // The Agent call that spawned each subagent, by the subagent's id.
+  // The latest call that started each subagent, by the subagent's id.
   spawnedBy: Record<string, AgentCall>
 }
 

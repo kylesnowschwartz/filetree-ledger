@@ -6,7 +6,7 @@ import type { AgentCall, EditAuthor, Ledger, LedgerEdit } from '../types'
 
 const MAIN: EditAuthor = { kind: 'main' }
 const sub = (agentId: string): EditAuthor => ({ kind: 'subagent', agentId })
-const edit = (id: string, author: EditAuthor = MAIN): LedgerEdit => ({ id, turn: 1, author, tool: 'Edit', file: '/f', lines: { added: 1, removed: 0 } })
+const edit = (id: string, author: EditAuthor = MAIN): LedgerEdit => ({ id, turn: 1, author, tool: 'Edit', file: '/f', lines: { added: 1, removed: 0 }, jumpTarget: id })
 // The person types a prompt and the turn that carries it starts.
 const typedTurn = (ledger: Ledger, text: string) => startTurn(addPromptAwaitingTurn(ledger, text), text)
 
@@ -69,10 +69,16 @@ test('a subagent edit jumps to and takes the turn of the Agent call that spawned
   const spawnedBy = { sub1: { id: 'agentCall1', turn: 1 }, sub2: { id: 'agentCall2', spawnedIn: 'sub1', turn: 3 } }
   const l = { ...emptyLedger(), prompts: ['p1', 'p2', 'p3', 'p4'], spawnedBy }
   expect([turnForAuthor(l, MAIN), turnForAuthor(l, sub('sub1')), turnForAuthor(l, sub('sub2')), turnForAuthor(l, sub('unknown'))]).toEqual([4, 1, 1, 4])
-  expect(jumpTargetOf(edit('e-main'), spawnedBy)).toBe('e-main')
-  expect(jumpTargetOf(edit('e-sub', sub('sub1')), spawnedBy)).toBe('agentCall1')
-  expect(jumpTargetOf(edit('e-nested', sub('sub2')), spawnedBy)).toBe('agentCall1')
-  expect(jumpTargetOf(edit('e-orphan', sub('unknown')), spawnedBy)).toBe(undefined)
+  expect(jumpTargetOf(l, 'e-main', MAIN)).toBe('e-main')
+  expect(jumpTargetOf(l, 'e-sub', sub('sub1'))).toBe('agentCall1')
+  expect(jumpTargetOf(l, 'e-nested', sub('sub2'))).toBe('agentCall1')
+  expect(jumpTargetOf(l, 'e-orphan', sub('unknown'))).toBe(null)
+})
+
+test('a stored edit without a jump target reads with the one its agent\'s latest call gives; one with a target keeps it', () => {
+  const { jumpTarget: _, ...untargeted } = edit('e-old', sub('sub1'))
+  const stored = { ...emptyLedger(), edits: [untargeted, { ...edit('e-new', sub('sub1')), jumpTarget: 'agentCall0' }], spawnedBy: { sub1: { id: 'agentCall1', turn: 1 } } }
+  expect(ledgerFrom(stored).edits.map(e => e.jumpTarget)).toEqual(['agentCall1', 'agentCall0'])
 })
 
 // sub1 is spawned by the main loop; each later one by the one before it.

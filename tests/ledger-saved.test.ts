@@ -5,7 +5,7 @@ import { KEEP_SAVED_FOR_MS, restoredLedger, savedKeyOf, savedLedgerFrom, savedLe
 import type { Ledger } from '../types'
 
 const NOW = 1_800_000_000_000
-const withEdit = (id: string): Ledger => ({ ...emptyLedger(), edits: [{ id, turn: 0, author: { kind: 'main' }, tool: 'Edit', file: '/f', lines: null }] })
+const withEdit = (id: string): Ledger => ({ ...emptyLedger(), edits: [{ id, turn: 0, author: { kind: 'main' }, tool: 'Edit', file: '/f', lines: null, jumpTarget: id }] })
 
 test('a saved ledger reads back as the ledger it holds; anything else reads as empty', () => {
   expect(savedLedgerFrom(savedLedgerOf(withEdit('a'), NOW))).toEqual(withEdit('a'))

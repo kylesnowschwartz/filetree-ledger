@@ -8,6 +8,10 @@ type Answer = (e: any) => unknown
 
 type Session = { isCwdDown: boolean; id?: string }
 
+// A SendMessage that wakes a finished subagent spawns it again under its own id: by the
+// SendMessage call's id, the agent it wakes.
+const WOKEN: Record<string, string> = { send1: 'ab12cdag10123456789' }
+
 // The engine beneath the plugin: a small repo, tool results the test chooses per call, and a
 // store holding what earlier sessions saved; while session.isCwdDown holds, reads of the session
 // directory go unanswered.
@@ -59,7 +63,7 @@ function world(on: any, answer: Answer, toasts: string[] = [], session: Session 
     return ok('')
   })
   on('tool.call', (_$: any, e: any) => answer(e) as any)
-  on('agent.spawn', (_$: any, e: any) => ({ model: 'm', agentId: `ab12cd${e.tool_use_id}0123456789` }))
+  on('agent.spawn', (_$: any, e: any) => ({ model: 'm', agentId: WOKEN[e.tool_use_id] ?? `ab12cd${e.tool_use_id}0123456789` }))
   on('classic.SessionStart', () => ({}))
   return clock
 }
@@ -245,6 +249,33 @@ test('a nested subagent edit made while its Agent calls still run has a row to j
   await outerCall
 })
 
+test('a subagent woken again by SendMessage in a later turn keeps each edit on the turn and call it came from', { timeoutMs: 20_000 }, async ($, on) => {
+  const log = storeLog(on)
+  const clock = world(on, builtins)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const agent = 'ab12cdag10123456789'
+  await typed($, 'Delegate the refactor', 't1')
+  await spawned($, 'ag1')
+  await $.tool.call({ tool: 'Agent', tool_use_id: 'ag1', description: 'refactor', prompt: 'go' } as any)
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-first', agentId: agent, file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await typed($, 'Now the tests', 't2')
+  await spawned($, 'send1')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e-woken', agentId: agent, file_path: `${ROOT}/src/b.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+
+  const pane = await ledgerPane($)
+  expect((await pane.find({ key: 'edit:e-first' }))?.text).toBe('T1 sub:ab12cd Edit +2 −1 Delegate the refactor')
+  expect((await pane.find({ key: 'edit:e-woken' }))?.text).toBe('T2 sub:ab12cd Edit +2 −1 Now the tests')
+  await pane.unmount()
+  // The harness scrolls no transcript, so the saved ledger shows where each row's press jumps.
+  const saved = log.sets.at(-1)?.value.ledger.edits.map((e: any) => [e.id, e.jumpTarget])
+  expect(saved).toEqual([
+    ['e-first', 'ag1'],
+    ['e-woken', 'send1'],
+  ])
+})
+
 test('an edit still answers with its result when the session directory cannot be read, and the ledger says why it skipped it', { timeoutMs: 20_000 }, async ($, on) => {
   const toasts: string[] = []
   const session = { isCwdDown: false }
@@ -260,7 +291,7 @@ test('an edit still answers with its result when the session directory cannot be
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
-const edited = (id: string, file: string, turn = 1) => ({ id, turn, author: { kind: 'main' }, tool: 'Edit', file, lines: { added: 2, removed: 1 } })
+const edited = (id: string, file: string, turn = 1) => ({ id, turn, author: { kind: 'main' }, tool: 'Edit', file, lines: { added: 2, removed: 1 }, jumpTarget: id })
 const earlierLedger = { prompts: ['Fix the readme'], promptsAwaitingTurn: [], edits: [edited('e-before', `${ROOT}/README.md`)], spawnedBy: {} }
 const savedEarlier = (savedAt = NOW - DAY) => ({ savedAt, ledger: earlierLedger })
 

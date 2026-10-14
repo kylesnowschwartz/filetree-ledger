@@ -5,7 +5,7 @@ import { ledgerView } from '../hooks/ledger/view'
 import type { Ledger, LedgerEdit } from '../types'
 
 const CWD = '/home/k/proj'
-const edit = (id: string, file: string, more: Partial<LedgerEdit> = {}): LedgerEdit => ({ id, turn: 1, author: { kind: 'main' }, tool: 'Edit', file, lines: { added: 1, removed: 0 }, ...more })
+const edit = (id: string, file: string, more: Partial<LedgerEdit> = {}): LedgerEdit => ({ id, turn: 1, author: { kind: 'main' }, tool: 'Edit', file, lines: { added: 1, removed: 0 }, jumpTarget: id, ...more })
 const typedTurn = (ledger: Ledger, text: string) => startTurn(addPromptAwaitingTurn(ledger, text), text)
 
 test('an empty ledger draws only the line saying nothing changed', () => {
@@ -25,8 +25,7 @@ test('a file inside the cwd is labelled relative to it; the cwd itself and files
 test('a file shows its totals and an edit row its text, prompt headline and jump target', () => {
   const l: Ledger = {
     ...typedTurn(emptyLedger(), 'Fix the bug'),
-    edits: [edit('e-main', `${CWD}/x`, { lines: { added: 2, removed: 1 } }), edit('e-sub', `${CWD}/x`, { author: { kind: 'subagent', agentId: 'sub1a2b3c4' }, lines: null })],
-    spawnedBy: { sub1a2b3c4: { id: 'agentCall1', turn: 1 } },
+    edits: [edit('e-main', `${CWD}/x`, { lines: { added: 2, removed: 1 } }), edit('e-sub', `${CWD}/x`, { author: { kind: 'subagent', agentId: 'sub1a2b3c4' }, lines: null, jumpTarget: 'agentCall1' })],
   }
   const [file] = ledgerView(l, CWD).files
   expect(file).toMatchObject({ key: `file:${CWD}/x`, totals: '+2 −1 ±? T1' })
@@ -37,7 +36,7 @@ test('a file shows its totals and an edit row its text, prompt headline and jump
 })
 
 test('an edit from an unknown subagent has no jump target, and a turn with no prompt has no headline', () => {
-  const [file] = ledgerView({ ...emptyLedger(), edits: [edit('e', `${CWD}/x`, { author: { kind: 'subagent', agentId: 'never-spawned' } })] }, CWD).files
+  const [file] = ledgerView({ ...emptyLedger(), edits: [edit('e', `${CWD}/x`, { author: { kind: 'subagent', agentId: 'never-spawned' }, jumpTarget: null })] }, CWD).files
   expect(file?.edits[0]).toMatchObject({ headline: '', jumpTarget: undefined })
 })
 
