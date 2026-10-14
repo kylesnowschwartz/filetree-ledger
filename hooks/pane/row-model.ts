@@ -1,4 +1,5 @@
 import type { FileCounts, FileTree, Theme } from '../../types'
+import { TONES } from '../flash/tones'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
 import { dirname, underAny } from '../paths/posix'
 import type { RowSpec, Seg } from '../rows'
@@ -20,6 +21,7 @@ export type RowContext = {
   showAge: boolean
   bright: Set<string>
   dimmed: Set<string>
+  steady: Set<string>
   ignored: Set<string>
   untracked: Set<string>
 }
@@ -30,6 +32,7 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' |
     ...o,
     bright: new Set(t.flash?.bright),
     dimmed: new Set(t.flash?.dimmed),
+    steady: new Set(t.flash?.steady),
     ignored: new Set(t.ignored),
     untracked: new Set(t.untrackedDirs),
   }
@@ -56,7 +59,7 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
 }
 
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
-  const { t, theme, edited, unicode, width, now, showAge, bright, dimmed, ignored, untracked } = ctx
+  const { t, theme, edited, unicode, width, now, showAge, bright, dimmed, steady, ignored, untracked } = ctx
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
@@ -94,11 +97,17 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const isRepo = n.kind === 'dir' && n.id === t.top
   const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
   const lit = isBright || isDim
+  // A lit row whose shimmer has ended holds one colour of its tone.
+  const held = lit && steady.has(n.id) ? (isDim ? TONES[tone].dim[1] : TONES[tone].solid) : undefined
   const left: Seg[] = [
     { text: '  '.repeat(r.depth) },
     { text: caret, color: theme.muted },
-    lit ? { text: glyph + ' ', shimmer: tone, dim: isDim, whole: true } : { text: glyph + ' ', color: iconColor },
-    lit ? { text: name, shimmer: tone, dim: isDim, bold: isBright } : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
+    held ? { text: glyph + ' ', color: held } : lit ? { text: glyph + ' ', shimmer: tone, dim: isDim, whole: true } : { text: glyph + ' ', color: iconColor },
+    held
+      ? { text: name, color: held, bold: isBright }
+      : lit
+        ? { text: name, shimmer: tone, dim: isDim, bold: isBright }
+        : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
   ]
   const right: Seg[] = []
   if (session) right.push({ text: session, color: theme.muted })

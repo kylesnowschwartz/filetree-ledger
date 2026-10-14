@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { FileNode } from '../types'
+import { TONES } from '../hooks/flash/tones'
 import { GIT_COLOR } from '../hooks/glyphs/icons'
 import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
 import { DEFAULT_THEME } from '../hooks/theme/theme'
@@ -14,7 +15,7 @@ const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { edited?:
   rowContext({ ...emptyTree('/r'), ...tree }, { theme, edited: o.edited ?? {}, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
 
 test('focus: the cursor, or the last flashed file while following Claude, never the branch row', async () => {
-  const t = { ...emptyTree('/r'), cursor: '/r/c', flash: { bright: ['/r/a', '/r/b', BRANCH_ROW], dimmed: [], tones: {} } }
+  const t = { ...emptyTree('/r'), cursor: '/r/c', flash: { bright: ['/r/a', '/r/b', BRANCH_ROW], dimmed: [], tones: {}, steady: [] } }
   expect(focusOf(t, true)).toBe('/r/b')
   expect(focusOf(t, false)).toBe('/r/c')
   expect(focusOf({ ...t, flash: null }, true)).toBe('/r/c')
@@ -59,13 +60,25 @@ test('a file under an untracked folder reads as untracked; size mode shows sizes
 })
 
 test('a flashed row shimmers in its tone; a dimmed ancestor shimmers dim; a long name is cut to the width', async () => {
-  const ctx = context({ flash: { bright: ['/r/a/b.ts'], dimmed: ['/r/a'], tones: { '/r/a/b.ts': 'purple' } } }, { width: 24 })
+  const ctx = context({ flash: { bright: ['/r/a/b.ts'], dimmed: ['/r/a'], tones: { '/r/a/b.ts': 'purple' }, steady: [] } }, { width: 24 })
   const lit = rowSpec(row(node('/r/a/b.ts')), ctx)
   expect(lit.left[3]).toEqual({ text: 'b.ts', shimmer: 'purple', dim: false, bold: true })
   const dim = rowSpec(row(node('/r/a', 'dir')), ctx)
   expect(dim.left[2]).toEqual({ text: '■ ', shimmer: 'orange', dim: true, whole: true })
   const long = rowSpec(row(node(`/r/${'n'.repeat(40)}.ts`)), ctx)
   expect(long.left[3]?.text).toBe(`${'n'.repeat(15)}…`)
+})
+
+test('a lit row whose shimmer has ended holds its tone steady: solid and bold when bright, a dim shade when dimmed', async () => {
+  const ctx = context({ flash: { bright: ['/r/a/b.ts', '/r/c.ts'], dimmed: ['/r/a'], tones: { '/r/a/b.ts': 'purple', '/r/c.ts': 'orange', '/r/a': 'purple' }, steady: ['/r/a/b.ts', '/r/a'] } })
+  const held = rowSpec(row(node('/r/a/b.ts')), ctx)
+  expect(held.left[2]).toEqual({ text: '· ', color: TONES.purple.solid })
+  expect(held.left[3]).toEqual({ text: 'b.ts', color: TONES.purple.solid, bold: true })
+  const folder = rowSpec(row(node('/r/a', 'dir')), ctx)
+  expect(folder.left[2]).toEqual({ text: '■ ', color: TONES.purple.dim[1] })
+  expect(folder.left[3]).toEqual({ text: 'a', color: TONES.purple.dim[1], bold: false })
+  expect([...held.left, ...folder.left].some(s => 'shimmer' in s)).toBe(false)
+  expect(rowSpec(row(node('/r/c.ts')), ctx).left[3]).toEqual({ text: 'c.ts', shimmer: 'orange', dim: false, bold: true })
 })
 
 test('the row model: a note for an empty tree, pinned rows above a gap row, and a budget note when every row is drawn', async () => {
