@@ -46,6 +46,7 @@ const viewport = createViewport()
 const flasher = createFlasher(
   (cur, expanded) => keepTop(cur, expanded, settings.followClaude, viewport.view.from),
   cur => keepWindow(cur, settings.followClaude, viewport.nativeScroll, viewport.view.from),
+  () => settings.followClaude,
 )
 const activityLog = createActivityLog()
 const sizer = createSizer()

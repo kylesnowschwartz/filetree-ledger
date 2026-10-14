@@ -318,3 +318,84 @@ test('a flashed row shimmers for three seconds, holds its tone steady, and clear
   expect(shown).not.toContain(steady('sub', '#6b21a8'))
   await ui.unmount()
 })
+
+// A tree with three closed folders, a, b and c, each holding two files.
+async function threeFolders($: any, on: any) {
+  const ran: Ran = []
+  const root = '/home/k/many'
+  const kids = (d: string) => [[`${d}1.ts`, 'file'], [`${d}2.ts`, 'file']] as [string, 'file'][]
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a', 'dir'], ['b', 'dir'], ['c', 'dir']], [`${root}/a`]: kids('a'), [`${root}/b`]: kids('b'), [`${root}/c`]: kids('c') }, status: '', numstat: '' }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const press = async (id: string) => {
+    await ui.post({ press: `${root}/${id}` }, { in: 'rows' })
+    await clock.settle()
+    await clock.advance(1_000)
+    await clock.settle()
+  }
+  const read = async (id: string) => {
+    await $.tool.call({ tool: 'Read', file_path: `${root}/${id}` } as any)
+    await clock.settle()
+  }
+  const shows = async (id: string) => (await texts(ui)).includes(`"id":"${root}/${id}"`)
+  return { ui, press, read, shows }
+}
+
+test('follow on: a read that opens a folder closes the open folders that hold nothing lit', { timeoutMs: 20_000 }, async ($, on) => {
+  const { ui, press, read, shows } = await threeFolders($, on)
+  await press('a')
+  await press('b')
+  expect(await shows('a/a1.ts')).toBe(true)
+  expect(await shows('b/b1.ts')).toBe(true)
+  await read('c/c1.ts')
+  expect(await shows('c/c1.ts')).toBe(true)
+  expect(await shows('a/a1.ts')).toBe(false)
+  expect(await shows('b/b1.ts')).toBe(false)
+  await ui.unmount()
+})
+
+test('follow on: a folder holding a row still lit from an earlier flash stays open', { timeoutMs: 20_000 }, async ($, on) => {
+  const { ui, press, read, shows } = await threeFolders($, on)
+  await read('b/b1.ts')
+  await press('a')
+  expect(await shows('a/a1.ts')).toBe(true)
+  await read('c/c1.ts')
+  expect(await shows('b/b1.ts')).toBe(true)
+  expect(await shows('c/c1.ts')).toBe(true)
+  expect(await shows('a/a1.ts')).toBe(false)
+  await ui.unmount()
+})
+
+test('follow on: the folder holding the selected file and the cursor stays open', { timeoutMs: 20_000 }, async ($, on) => {
+  const { ui, press, read, shows } = await threeFolders($, on)
+  await press('a')
+  await press('b')
+  await press('a/a2.ts')
+  await read('c/c1.ts')
+  expect(await shows('a/a1.ts')).toBe(true)
+  expect(await shows('b/b1.ts')).toBe(false)
+  expect(await shows('c/c1.ts')).toBe(true)
+  await ui.unmount()
+})
+
+test('follow off: a read that opens a folder closes nothing', { timeoutMs: 20_000, options: { follow: 'off' } }, async ($, on) => {
+  const { ui, press, read, shows } = await threeFolders($, on)
+  await press('a')
+  await press('b')
+  await read('c/c1.ts')
+  for (const id of ['a/a1.ts', 'b/b1.ts', 'c/c1.ts']) expect(await shows(id)).toBe(true)
+  await ui.unmount()
+})
+
+test('follow on: a read of a file already in sight opens nothing and closes nothing', { timeoutMs: 20_000 }, async ($, on) => {
+  const { ui, press, read, shows } = await threeFolders($, on)
+  await press('a')
+  await press('b')
+  await read('a/a1.ts')
+  expect(await shows('a/a1.ts')).toBe(true)
+  expect(await shows('b/b1.ts')).toBe(true)
+  await ui.unmount()
+})

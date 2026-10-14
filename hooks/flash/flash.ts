@@ -10,9 +10,22 @@ import { BRANCH_ROW } from '../tree/model'
 const SHIMMER_MS = 3000
 const HOLD_MS = 12_000
 
+// The open folders a flash that opened folders keeps open: the root, lit folders, and folders
+// above a lit row, the cursor row, the selected file or the previewed file.
+function keptOpen(cur: FileTree, lit: string[]): Set<string> {
+  const kept = new Set([cur.root, ...lit])
+  for (const id of [...lit, cur.cursor, cur.selected, cur.preview]) if (id && id !== BRANCH_ROW) for (const a of ancestorsOf(id, cur.root)) kept.add(a)
+  return kept
+}
+
 // keepTop says how the scroll position follows when the flash opens folders; keepWindow says
-// where the scroll position goes when the flash clears.
-export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Partial<FileTree>, keepWindow: (cur: FileTree) => Partial<FileTree>) {
+// where the scroll position goes when the flash clears. While followsClaude is true, a flash that
+// opens a folder closes the other open folders it does not keep.
+export function createFlasher(
+  keepTop: (cur: FileTree, expanded: string[]) => Partial<FileTree>,
+  keepWindow: (cur: FileTree) => Partial<FileTree>,
+  followsClaude: () => boolean,
+) {
   let hold: Timer | null = null
   const shimmers = new Set<Timer>()
   // The flash that last made each row shimmer.
@@ -42,12 +55,14 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
       const bright = new Set([...(cur.flash?.bright.filter(id => !unique.includes(id)) ?? []), ...unique])
       const dim = new Set(cur.flash?.dimmed)
       const all: Record<string, Tone> = { ...cur.flash?.tones }
+      let opened = false
       for (const id of unique) {
         const tone = tones[id] ?? 'orange'
         all[id] = tone
         if (id === BRANCH_ROW) continue
         const chain = ancestorsOf(id, cur.root)
         if (!chain.some(a => !open.has(a))) continue
+        opened = true
         for (const a of chain) {
           if (!open.has(a)) {
             dim.add(a)
@@ -59,10 +74,12 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
       }
       for (const id of bright) dim.delete(id)
       const steady = cur.flash?.steady.filter(id => !unique.includes(id)) ?? []
+      const kept = opened && followsClaude() ? keptOpen(cur, [...bright, ...dim]) : null
+      const expanded = kept ? [...open].filter(dir => kept.has(dir)) : [...open]
       return {
         flash: { bright: [...bright], dimmed: [...dim], tones: all, steady },
-        expanded: [...open],
-        ...keepTop(cur, [...open]),
+        expanded,
+        ...keepTop(cur, expanded),
       }
     })
     if (generation !== mine) return
