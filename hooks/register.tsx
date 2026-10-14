@@ -13,7 +13,7 @@ import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createOpener } from './open/open'
 import { createHost } from './host/host'
 import { readSettings, type Settings } from './settings/settings'
-import { createViewport, keepTop } from './pane/viewport'
+import { createViewport, keepTop, keepWindow } from './pane/viewport'
 import { createPaneInput, type PaneActions } from './pane/input'
 import { type PaneInput, renderPane } from './pane/view'
 import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
@@ -43,7 +43,10 @@ const ageTick = createAgeTick()
 const lister = createLister()
 const refresher = createRefresher()
 const viewport = createViewport()
-const flasher = createFlasher((cur, expanded) => keepTop(cur, expanded, settings.followClaude, viewport.view.from))
+const flasher = createFlasher(
+  (cur, expanded) => keepTop(cur, expanded, settings.followClaude, viewport.view.from),
+  cur => keepWindow(cur, settings.followClaude, viewport.nativeScroll, viewport.view.from),
+)
 const activityLog = createActivityLog()
 const sizer = createSizer()
 const searcher = createSearcher({ lister, host })

@@ -10,8 +10,9 @@ import { BRANCH_ROW } from '../tree/model'
 const SHIMMER_MS = 3000
 const HOLD_MS = 12_000
 
-// keepTop says how the scroll position follows when the flash opens folders.
-export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Partial<FileTree>) {
+// keepTop says how the scroll position follows when the flash opens folders; keepWindow says
+// where the scroll position goes when the flash clears.
+export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Partial<FileTree>, keepWindow: (cur: FileTree) => Partial<FileTree>) {
   let hold: Timer | null = null
   const shimmers = new Set<Timer>()
   // The flash that last made each row shimmer.
@@ -79,7 +80,7 @@ export function createFlasher(keepTop: (cur: FileTree, expanded: string[]) => Pa
       if (generation !== mine) return
       hold = null
       flashedBy.clear()
-      void io.tree.patch(cur => (generation === mine ? { flash: null } : {}))
+      void io.tree.patch(cur => (generation === mine ? { flash: null, ...keepWindow(cur) } : {}))
     })
   }
 

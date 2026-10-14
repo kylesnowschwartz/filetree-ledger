@@ -189,6 +189,50 @@ test('follow on: the tree scrolls to the file Claude reads', { timeoutMs: 20_000
   await ui.unmount()
 })
 
+test('follow on: when the flash clears the window stays on the flashed rows, and a later flash scrolls to its own file', { timeoutMs: 20_000 }, async ($, on) => {
+  const { root, clock, ui, ids } = await scrolledTree($, on)
+  await $.tool.call({ tool: 'Read', file_path: `${root}/f55.txt` } as any)
+  await clock.settle()
+  const followed = await ids()
+  expect(followed).toContain(`${root}/f55.txt`)
+  await clock.advance(15_000)
+  await clock.settle()
+  expect(await texts(ui)).not.toContain('"shimmer"')
+  const held = await ids()
+  expect(held[0]).toBe(followed[0])
+  expect(held).toContain(`${root}/f55.txt`)
+  await $.tool.call({ tool: 'Read', file_path: `${root}/a/a3.txt` } as any)
+  await clock.settle()
+  expect(await ids()).toContain(`${root}/a/a3.txt`)
+  expect(await ids()).not.toContain(`${root}/f55.txt`)
+  await ui.unmount()
+})
+
+test('follow on: a position the person scrolls to during a flash is kept when the flash clears', { timeoutMs: 20_000 }, async ($, on) => {
+  const { root, clock, ui, ids } = await scrolledTree($, on)
+  await $.tool.call({ tool: 'Read', file_path: `${root}/f55.txt` } as any)
+  await clock.settle()
+  await $.ui.scroll({ component: 'Pane', requestId: 'filetree', by: -10 } as any)
+  await clock.settle()
+  const chosen = (await ids())[0]
+  expect(chosen).not.toBe((await ids()).find(id => id.endsWith('f55.txt')))
+  await clock.advance(15_000)
+  await clock.settle()
+  expect((await ids())[0]).toBe(chosen)
+  await ui.unmount()
+})
+
+test('follow off: a flash clearing leaves the window where the person put it', { timeoutMs: 20_000, options: { follow: 'off' } }, async ($, on) => {
+  const { root, clock, ui, ids } = await scrolledTree($, on)
+  await $.tool.call({ tool: 'Read', file_path: `${root}/f05.txt` } as any)
+  await clock.settle()
+  expect((await ids())[0]).toBe(`${root}/f02.txt`)
+  await clock.advance(15_000)
+  await clock.settle()
+  expect((await ids())[0]).toBe(`${root}/f02.txt`)
+  await ui.unmount()
+})
+
 test('follow off: reads, writes and folders Claude opens above the view never move it', { timeoutMs: 20_000, options: { follow: 'off' } }, async ($, on) => {
   const { root, clock, ui, ids } = await scrolledTree($, on)
   await $.tool.call({ tool: 'Read', file_path: `${root}/f55.txt` } as any)

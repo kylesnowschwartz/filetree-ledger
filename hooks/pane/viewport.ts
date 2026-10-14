@@ -63,6 +63,12 @@ export function keepTop(cur: FileTree, expanded: string[], followClaude: boolean
   return at < 0 ? {} : { scroll: at }
 }
 
+// The scroll position that holds the window on its drawn first row when a flash the view followed
+// clears, where the pane scrolls itself; a position the person chose stays.
+export function keepWindow(cur: FileTree, followClaude: boolean, nativeScroll: boolean, viewFrom: number): Partial<FileTree> {
+  return followClaude && !nativeScroll && cur.scroll === null ? { scroll: viewFrom } : {}
+}
+
 // What the pane's render and input handlers share between calls: the placed window, whether the
 // engine scrolls the body, the header button under the pointer, and the last row press.
 export type Viewport = { view: View; nativeScroll: boolean; hovered: string; lastPress: { key: string; at: number } }

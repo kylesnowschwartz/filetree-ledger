@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { keepTop, placeRows, roomFor, scrollBar, scrolledBy, scrolledTo } from '../hooks/pane/viewport'
+import { keepTop, keepWindow, placeRows, roomFor, scrollBar, scrolledBy, scrolledTo } from '../hooks/pane/viewport'
 import { emptyTree, type Row } from '../hooks/tree/model'
 
 const row = (id: string): Row => ({ node: { id, parent: '/r', name: id.slice(3), kind: 'file', hidden: false, mtime: 0, size: 0, loaded: false }, depth: 0, open: false })
@@ -76,4 +76,12 @@ test('keepTop holds the top row when folders open above it, and lets go while fo
   expect(keepTop(t, ['/r/a'], false, 1)).toEqual({ scroll: 3 })
   expect(keepTop({ ...t, scroll: 2 }, ['/r/a'], false, 0)).toEqual({ scroll: 4 })
   expect(keepTop(t, [], false, 9)).toEqual({})
+})
+
+test('keepWindow holds the drawn first row when a followed flash clears, only where the pane scrolls itself and no position was chosen', async () => {
+  const t = emptyTree('/r')
+  expect(keepWindow(t, true, false, 12)).toEqual({ scroll: 12 })
+  expect(keepWindow({ ...t, scroll: 4 }, true, false, 12)).toEqual({})
+  expect(keepWindow(t, false, false, 12)).toEqual({})
+  expect(keepWindow(t, true, true, 0)).toEqual({})
 })
