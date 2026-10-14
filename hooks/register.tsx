@@ -24,7 +24,7 @@ import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
 import { createAgeTick } from './pane/age-tick'
-import { dropBelow, emptyTree, storedTree } from './tree/model'
+import { dropBelow, emptyTree, nextColumn, storedTree } from './tree/model'
 import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
@@ -83,11 +83,11 @@ async function cwdOf($: EngineInterface): Promise<string> {
 }
 
 async function get($: EngineInterface): Promise<FileTree> {
-  return storedTree((await $.state.get(TREE)).value, settings.sizeDefault)
+  return storedTree((await $.state.get(TREE)).value, settings.columnDefault)
 }
 
 async function put($: EngineInterface, fn: (t: FileTree) => FileTree): Promise<void> {
-  await update($, TREE, cur => fn(storedTree(cur, settings.sizeDefault)))
+  await update($, TREE, cur => fn(storedTree(cur, settings.columnDefault)))
 }
 
 function patch($: EngineInterface, fn: (t: FileTree) => Partial<FileTree>) {
@@ -131,7 +131,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   rootChoice.last = root
   searcher.forget()
   sizer.cancel()
-  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, showSize: prev.root ? prev.showSize : settings.sizeDefault }))
+  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, column: prev.root ? prev.column : settings.columnDefault }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
   else if (rootChoice.docks) await $.ui.open({ id: PANE, title })
@@ -229,8 +229,10 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await watchRepo($)
     if (t.query.trim()) await searcher.search(ioFor($), t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
-  else if (id === 'size') await patch($, cur => ({ showSize: !cur.showSize }))
-  else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
+  else if (id === 'size') {
+    await patch($, cur => ({ column: nextColumn(cur.column) }))
+    if ((await get($)).column === 'diff') await refresher.refresh(ioFor($))
+  } else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
   else if (id === 'external' && t.preview) await opener.openFile(ioFor($), t.preview, true)
 }

@@ -1,5 +1,7 @@
 import type { PluginOptions } from 'claude-code'
 
+import type { Column } from '../../types'
+
 // The user's plugin options, read once when the hooks module registers.
 export type Settings = Readonly<{
   // 'auto', 'nerd' or 'plain': which icon set the rows draw.
@@ -10,8 +12,8 @@ export type Settings = Readonly<{
   followClaude: boolean
   showReads: boolean
   showWrites: boolean
-  // True when a new tree starts on the size column.
-  sizeDefault: boolean
+  // What the right column of a new tree shows.
+  columnDefault: Column
   // True when the right column shows ages instead of dates.
   showAge: boolean
   showHints: boolean
@@ -27,7 +29,7 @@ export function readSettings(options: PluginOptions | undefined): Settings {
     followClaude: options?.follow !== 'off',
     showReads: activity.includes('reads'),
     showWrites: activity.includes('writes'),
-    sizeDefault: options?.column === 'size',
+    columnDefault: options?.column === 'size' ? 'size' : options?.column === 'date' || options?.column === 'age' ? 'time' : 'diff',
     showAge: options?.column === 'age',
     showHints: options?.hints !== 'off',
     opensAtStart: options?.start !== 'off',

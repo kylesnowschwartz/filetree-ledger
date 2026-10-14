@@ -60,9 +60,10 @@
     "column": {
       "type": "string",
       "title": "Right column",
-      "description": "What the right column shows by default: date (last modified), age (time since last modified, short: now, 12m, 3h, 5d, then Oct 9 past a week and the year past a year) or size (files in bytes, folders as disk usage computed in the background). The header button toggles between size and the date or age.",
-      "default": "date",
+      "description": "What the right column shows by default: diff (lines added and removed against HEAD for changed files and folders, new files as their line count, nothing for unchanged rows), date (last modified), age (time since last modified, short: now, 12m, 3h, 5d, then Oct 9 past a week and the year past a year) or size (files in bytes, folders as disk usage computed in the background). The header button cycles dates or ages, sizes, then line changes.",
+      "default": "diff",
       "options": [
+        "diff",
         "date",
         "age",
         "size"

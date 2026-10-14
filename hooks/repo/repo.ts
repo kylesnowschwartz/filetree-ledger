@@ -1,7 +1,58 @@
+import type { Timer } from 'claude-code'
+
 import type { LineCounts } from '../../types'
 import type { Io } from '../io'
 import { join } from '../paths/posix'
 import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './parse'
+
+// New untracked files have their lines counted only up to these limits: how many files, how
+// large a file, how many read at once, and how long the whole count may take.
+const NEW_FILES_COUNTED = 200
+const NEW_FILE_MAX_BYTES = 256 * 1024
+const NEW_FILE_READS = 8
+const NEW_LINES_BUDGET_MS = 1_000
+
+type Counted = { mtimeMs: number; size: number; lines: number }
+
+// The lines in a text file no larger than NEW_FILE_MAX_BYTES; 0 for anything else.
+async function linesOf(io: Pick<Io, 'fs'>, path: string, known: Map<string, Counted>, seen: Map<string, Counted>): Promise<number> {
+  try {
+    const st = await io.fs.stat(path)
+    if (st.kind !== 'file' || st.size > NEW_FILE_MAX_BYTES) return 0
+    const prev = known.get(path)
+    const lines =
+      prev && prev.mtimeMs === st.mtimeMs && prev.size === st.size
+        ? prev.lines
+        : await io.fs.read(path).then(text => (text.includes('\0') || text.length === 0 ? 0 : text.split('\n').length - (text.endsWith('\n') ? 1 : 0)))
+    seen.set(path, { mtimeMs: st.mtimeMs, size: st.size, lines })
+    return lines
+  } catch {
+    return 0
+  }
+}
+
+// The lines of each of the first NEW_FILES_COUNTED paths that is counted within the time budget;
+// a file whose size and modification time match the last count is not read again.
+async function countNewLines(io: Pick<Io, 'fs' | 'clock'>, paths: string[], known: Map<string, Counted>): Promise<{ lines: Record<string, number>; seen: Map<string, Counted> }> {
+  const lines: Record<string, number> = {}
+  const seen = new Map<string, Counted>()
+  const queue = paths.slice(0, NEW_FILES_COUNTED)
+  let open = true
+  const worker = async () => {
+    for (let path = queue.shift(); path !== undefined && open; path = queue.shift()) {
+      const n = await linesOf(io, path, known, seen)
+      if (open && n > 0) lines[path] = n
+    }
+  }
+  let timer: Timer | undefined
+  const budget = new Promise<void>(resolve => {
+    timer = io.clock.after(NEW_LINES_BUDGET_MS, resolve)
+  })
+  await Promise.race([Promise.all(Array.from({ length: NEW_FILE_READS }, worker)), budget])
+  open = false
+  timer?.cancel()
+  return { lines, seen }
+}
 
 export async function git(io: Pick<Io, 'process'>, cwd: string, args: string[], timeoutMs = 20_000) {
   return io.process.run(['git', '--no-optional-locks', '-C', cwd, ...args], { timeoutMs, env: { GIT_OPTIONAL_LOCKS: '0' } })
@@ -48,8 +99,9 @@ export function createRefresher() {
   let gitRun: Promise<void> | null = null
   let gitNext: Promise<void> | null = null
   let changes: { root: string; files: Record<string, Change> } = { root: '', files: {} }
+  let counted = new Map<string, Counted>()
 
-  async function readGit(io: Pick<Io, 'process' | 'tree'>): Promise<void> {
+  async function readGit(io: Pick<Io, 'process' | 'tree' | 'fs' | 'clock'>): Promise<void> {
     const t = await io.tree.get()
     if (!t.root || !t.top) return
     const root = t.root
@@ -65,7 +117,15 @@ export function createRefresher() {
         const others = await git(io, root, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...parsed.untrackedDirs.map(d => d.slice(root.length + 1) || '.')])
         if (others.exitCode === 0) for (const rel of others.stdout.split('\0').filter(Boolean)) files[join(root, rel)] = 'new'
       }
-      for (const path of Object.keys(diff)) if (files[path] === 'new') delete diff[path]
+      const staged: Record<string, number> = {}
+      for (const [path, c] of Object.entries(diff)) {
+        if (files[path] !== 'new') continue
+        staged[path] = c.added
+        delete diff[path]
+      }
+      const fresh = t.column === 'diff' ? await countNewLines(io, Object.keys(files).filter(p => files[p] === 'new' && !(p in staged)), counted) : null
+      counted = fresh?.seen ?? new Map()
+      const newLines = fresh ? rollUp(Object.fromEntries(Object.entries({ ...staged, ...fresh.lines }).map(([p, n]) => [p, { added: n, removed: 0 }])), root) : {}
       changes = { root, files }
       await io.tree.patch(cur =>
         cur.root === root
@@ -76,6 +136,7 @@ export function createRefresher() {
               branch: parsed.branch,
               counts: rollCounts(files, root),
               diff: rollUp(diff, root),
+              newLines: Object.fromEntries(Object.entries(newLines).map(([p, c]) => [p, c.added])),
             }
           : {},
       )
@@ -84,7 +145,7 @@ export function createRefresher() {
     }
   }
 
-  function refresh(io: Pick<Io, 'process' | 'tree'>): Promise<void> {
+  function refresh(io: Pick<Io, 'process' | 'tree' | 'fs' | 'clock'>): Promise<void> {
     if (!gitRun) {
       gitRun = readGit(io).finally(() => {
         gitRun = null

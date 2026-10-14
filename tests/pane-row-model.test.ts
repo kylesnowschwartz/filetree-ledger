@@ -53,7 +53,7 @@ test('a folder row shows its caret and counts; an ignored file is muted with the
 })
 
 test('a file under an untracked folder reads as untracked; size mode shows sizes and … for an unmeasured folder', async () => {
-  const ctx = context({ untrackedDirs: ['/r/new'], showSize: true, dirSizes: { '/r/sized': 2048 } })
+  const ctx = context({ untrackedDirs: ['/r/new'], column: 'size', dirSizes: { '/r/sized': 2048 } })
   expect(text(rowSpec(row(node('/r/new/a.txt', 'file', { size: 10 })), ctx).right)).toBe(' 10 B ?')
   expect(text(rowSpec(row(node('/r/sized', 'dir')), ctx).right)).toBe(' 2.0 K  ')
   expect(text(rowSpec(row(node('/r/later', 'dir')), ctx).right)).toBe(' …  ')
@@ -79,6 +79,23 @@ test('a lit row whose shimmer has ended holds its tone steady: solid and bold wh
   expect(folder.left[3]).toEqual({ text: 'a', color: TONES.purple.dim[1], bold: false })
   expect([...held.left, ...folder.left].some(s => 'shimmer' in s)).toBe(false)
   expect(rowSpec(row(node('/r/c.ts')), ctx).left[3]).toEqual({ text: 'c.ts', shimmer: 'orange', dim: false, bold: true })
+})
+
+test('line changes column: an unchanged row shows no date or size, a changed one its counts, a new file its lines, a folder the sum', async () => {
+  const ctx = context({
+    column: 'diff',
+    dirSizes: { '/r/src': 2048 },
+    diff: { '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src': { added: 3, removed: 1 } },
+    newLines: { '/r/src/new.ts': 7, '/r/src': 7 },
+  })
+  const plain = rowSpec(row(node('/r/src/b.ts', 'file', { size: 10, mtime: 1_700_000_000_000 })), ctx)
+  expect(text(plain.right)).toBe('  ')
+  expect(text(plain.left)).toBe('  · b.ts')
+  expect(text(rowSpec(row(node('/r/src/a.ts')), ctx).right)).toBe(' +3 -1  ')
+  expect(text(rowSpec(row(node('/r/src/new.ts')), ctx).right)).toBe(' +7  ')
+  expect(text(rowSpec(row(node('/r/src', 'dir')), ctx).right)).toBe(' +10 -1  ')
+  const dated = context({ column: 'time', newLines: { '/r/src/new.ts': 7 } })
+  expect(text(rowSpec(row(node('/r/src/new.ts', 'file', { mtime: 1_700_000_000_000 })), dated).right)).toMatch(/^ \d{4}-\d{2}-\d{2} \d{2}:\d{2} {2}$/)
 })
 
 test('the row model: a note for an empty tree, pinned rows above a gap row, and a budget note when every row is drawn', async () => {

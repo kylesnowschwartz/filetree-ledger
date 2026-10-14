@@ -6,9 +6,17 @@ import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
 import { inside, relative } from '../paths/posix'
 import type { RowsProps } from '../rows'
-import { BRANCH_ROW, visibleRows } from '../tree/model'
+import { BRANCH_ROW, nextColumn, visibleRows } from '../tree/model'
 import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, rowContext, rowModel } from './row-model'
 import { placeRows, roomFor, scrollBar, type View } from './viewport'
+
+// The column button's icon for the mode the right column is in: Octicons diff, Material Design
+// clock outline and harddisk.
+const COLUMN_ICON = {
+  diff: { plain: '±', nerd: '\u{f440}' },
+  time: { plain: '◷', nerd: '\u{f0150}' },
+  size: { plain: 'Σ', nerd: '\u{f02ca}' },
+} as const
 
 // The preview text the pane shows, as the previewer cut it.
 export type PreviewWindow = { note: string | undefined; text: string; top: number; markdown: boolean }
@@ -93,15 +101,16 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const following = followClaude && t.flash !== null
   const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
   input.onPlaced({ from, max })
-  if (t.showSize) input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
+  if (t.column === 'size') input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
   const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
   const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
+  const columnName = { time: input.showAge ? 'ages' : 'dates', size: 'sizes', diff: 'line changes' }
   const buttons = [
     { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
     { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !input.follow, hint: 'follow the cwd' },
     { id: 'refresh', label: unicode ? '↻' : '\u{f0450}', dim: true, hint: 'reload tree and git' },
     { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
-    { id: 'size', label: unicode ? 'Σ' : '\u{f02ca}', dim: !t.showSize, hint: t.showSize ? 'show dates' : 'show sizes' },
+    { id: 'size', label: COLUMN_ICON[t.column][unicode ? 'plain' : 'nerd'], dim: false, hint: `${columnName[t.column]} · show ${columnName[nextColumn(t.column)]}` },
     { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
     ...(t.selected ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{f0777}', dim: false, hint: 'clear selection' }] : []),
   ]

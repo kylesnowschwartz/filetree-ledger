@@ -58,7 +58,7 @@ export function createSizer() {
         .then(async bytes => {
           if (epoch === sizeEpoch) return io.tree.patch(cur => (inside(cur.root, dir) ? { dirSizes: { ...cur.dirSizes, [dir]: bytes } } : {}))
           const cur = await io.tree.get()
-          if (cur.showSize && inside(cur.root, dir) && !(dir in cur.dirSizes) && !sizeQueue.includes(dir)) sizeQueue.push(dir)
+          if (cur.column === 'size' && inside(cur.root, dir) && !(dir in cur.dirSizes) && !sizeQueue.includes(dir)) sizeQueue.push(dir)
         })
         .catch(() => undefined)
         .finally(() => {

@@ -70,22 +70,13 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const tone = t.flash?.tones[n.id] ?? 'orange'
   const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
   const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
-  const loc = t.diff[n.id]
-  const meta = t.showSize
-    ? n.kind === 'dir'
-      ? n.id in t.dirSizes
-        ? formatSize(t.dirSizes[n.id] ?? -1)
-        : '…'
-      : n.kind === 'file' || (n.kind === 'link' && n.size > 0)
-        ? formatSize(n.size)
-        : ''
-    : loc
-      ? ''
-      : n.kind === 'file'
-        ? showAge
-          ? age(n.mtime, now)
-          : stamp(n.mtime)
-        : ''
+  const fresh = t.column === 'diff' ? (t.newLines[n.id] ?? 0) : 0
+  const changed = t.diff[n.id]
+  const loc = fresh ? { added: (changed?.added ?? 0) + fresh, removed: changed?.removed ?? 0 } : changed
+  const size = () =>
+    n.kind === 'dir' ? (n.id in t.dirSizes ? formatSize(t.dirSizes[n.id] ?? -1) : '…') : n.kind === 'file' || (n.kind === 'link' && n.size > 0) ? formatSize(n.size) : ''
+  const time = () => (loc || n.kind !== 'file' ? '' : showAge ? age(n.mtime, now) : stamp(n.mtime))
+  const meta = t.column === 'size' ? size() : t.column === 'time' ? time() : ''
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id], theme) : []
   const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '

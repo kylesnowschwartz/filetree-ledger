@@ -1,4 +1,4 @@
-import type { FileNode, FileTree } from '../../types'
+import type { Column, FileNode, FileTree } from '../../types'
 import { ancestorsOf, dirname, inside, join, relative } from '../paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
@@ -8,7 +8,7 @@ export type Row = { node: FileNode; depth: number; open: boolean }
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 4
+export const TREE_SHAPE = 5
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -22,10 +22,11 @@ export function emptyTree(root: string): FileTree {
     selected: '',
     query: '',
     showHidden: true,
-    showSize: false,
+    column: 'diff',
     dirSizes: {},
     git: {},
     diff: {},
+    newLines: {},
     ignored: [],
     untrackedDirs: [],
     top: '',
@@ -40,18 +41,25 @@ export function emptyTree(root: string): FileTree {
 }
 
 // The tree a stored value holds, with any missing key filled in. A tree of another layout reads
-// as an empty tree on its root that keeps the person's view choices, hidden files and the size
-// column, where they are booleans; else hidden files show and the size column is sizeDefault.
-export function storedTree(value: FileTree | undefined, sizeDefault: boolean): FileTree {
+// as an empty tree on its root that keeps the person's view choices: hidden files where that is a
+// boolean, and the size column where its showSize is true; else hidden files show and the column
+// is columnDefault.
+export function storedTree(value: FileTree | undefined, columnDefault: Column): FileTree {
   if (value && value.shape !== TREE_SHAPE) {
     const fresh = emptyTree(typeof value.root === 'string' ? value.root : '')
+    const older = value as FileTree & { showSize?: unknown }
     return {
       ...fresh,
       showHidden: typeof value.showHidden === 'boolean' ? value.showHidden : fresh.showHidden,
-      showSize: typeof value.showSize === 'boolean' ? value.showSize : sizeDefault,
+      column: older.showSize === true ? 'size' : columnDefault,
     }
   }
   return { ...emptyTree(''), ...value }
+}
+
+// The column the size button switches to: dates or ages, then sizes, then line changes.
+export function nextColumn(c: Column): Column {
+  return c === 'time' ? 'size' : c === 'size' ? 'diff' : 'time'
 }
 
 export function openDirs(t: FileTree): string[] {

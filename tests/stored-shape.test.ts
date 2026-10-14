@@ -48,6 +48,13 @@ test('a tree stored with a flash that has no steady rows reads as empty', { time
   expect(shown).not.toContain('ghost.ts')
 })
 
+test('a tree stored with the size column as a boolean reads as empty', { timeoutMs: 20_000 }, async ($, on) => {
+  const { column: _, ...rest } = emptyTree(ROOT)
+  const shown = await shownAfterStart($, on, { ...rest, shape: 4, nodes: [ghost], showSize: false })
+  expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
+  expect(shown).not.toContain('ghost.ts')
+})
+
 // A tree in the layout before the flash record, holding the person's view choices.
 const olderWith = (choices: Record<string, unknown>) => {
   const { flash: _, ...rest } = emptyTree(ROOT)

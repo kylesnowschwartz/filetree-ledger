@@ -22,6 +22,9 @@ export type GitLetter = 'U' | 'D' | 'M' | 'T' | 'R' | 'C' | 'A' | '?'
 // A flash colour; each has a bright and a dim palette.
 export type Tone = 'orange' | 'green' | 'teal' | 'blue' | 'purple' | 'cyan' | 'red'
 
+// What the tree's right column shows: dates or ages, sizes, or lines changed against HEAD.
+export type Column = 'time' | 'size' | 'diff'
+
 // The command an activity runs: the tool and the words after it, as in git commit or gh pr create.
 export type ActivityKind = { tool: 'git' | 'gh'; command: string }
 
@@ -58,11 +61,13 @@ export type FileTree = {
   selected: string
   query: string
   showHidden: boolean
-  showSize: boolean
+  column: Column
   dirSizes: Record<string, number>
   git: Record<string, GitLetter>
   // Lines added and removed against HEAD, per file and summed into each folder above it.
   diff: Record<string, LineCounts>
+  // Lines of new files, per file and summed into each folder above it; counted only while the column shows line changes.
+  newLines: Record<string, number>
   ignored: string[]
   untrackedDirs: string[]
   top: string

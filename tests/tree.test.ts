@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { age, formatSize, replaceChildren, toNodes } from '../hooks/tree/model'
+import { age, formatSize, nextColumn, replaceChildren, toNodes } from '../hooks/tree/model'
 
 test('replacing many folders in one batch keeps unchanged nodes and drops what vanished', async () => {
   const dir = (id: string, loaded: boolean) => ({ id, parent: id.slice(0, id.lastIndexOf('/')) || '/', name: id.slice(id.lastIndexOf('/') + 1), kind: 'dir' as const, hidden: false, mtime: 0, size: 0, loaded })
@@ -38,4 +38,10 @@ test('age: now, minutes, hours and days, then the day past a week and the year p
   expect(age(new Date(2025, 10, 20).getTime(), now)).toBe('Nov 20')
   expect(age(new Date(2025, 9, 9).getTime(), now)).toBe('2025')
   expect(age(new Date(2027, 0, 1).getTime(), now)).toBe('Jan 1')
+})
+
+test('the size button cycles the column from dates or ages to sizes to line changes and back', async () => {
+  expect(nextColumn('time')).toBe('size')
+  expect(nextColumn('size')).toBe('diff')
+  expect(nextColumn('diff')).toBe('time')
 })
