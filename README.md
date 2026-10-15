@@ -15,10 +15,17 @@
   <img src="media/filetree-shimmer.gif" alt="filetree shimmering the file Claude is editing" width="900">
 </p>
 
-> [!NOTE]
-> filetree is a Claude Code **mod** and needs **Claude Code 2.1.287+**. It shows in the right sidebar, which in the terminal needs the fullscreen layout (`/tui fullscreen`) and a terminal at least 110 columns wide; the Desktop app docks it on its own, and `/filetree` reopens it there after you close it. Tested on Linux, macOS and Windows; mods don't load in WSL sessions of the Desktop app.
+## Requirements
 
----
+filetree is a Claude Code **mod**. It shows in the right sidebar.
+
+| Requirement | Value |
+|---|---|
+| Claude Code | 2.1.287 or newer |
+| Terminal layout | Fullscreen (`/tui fullscreen`) |
+| Terminal width | At least 110 columns |
+| Desktop app | Docks the pane on its own; `/filetree` reopens it after you close it |
+| Platforms | Linux, macOS and Windows; mods don't load in WSL sessions of the Desktop app |
 
 ## Installation
 
@@ -36,63 +43,106 @@ Or inside a Claude Code session:
 /plugin install filetree@claude-code-filetree
 ```
 
-Installed it as `filetree@filetree` before the repository was renamed? Nothing to do: that install keeps loading and keeps receiving updates.
-
 ## Features
 
-- Interactive file tree for the working directory where you're using Claude Code; it follows the cwd, or `/filetree <path>` pins another folder
-- Search the file tree, including folders you have not opened yet
-- Git status per file and folder in color, with exact lines changed (`+N` `-N`) on modified files and `?:N M:N D:N` file counts on folders
-- Branch, upstream and ahead/behind in the header
-- Visual indicator of Claude reads and searches (purple), writes (orange) and commits (green); collapsed folders open to show the file
+| Feature | What it does |
+|---|---|
+| File tree | Shows the working directory. It follows the cwd, or `/filetree <path>` pins another folder |
+| Search | Finds files, including in folders you have not opened |
+| Git status | Colors each file and folder, and shows branch, upstream and ahead/behind in the header |
+| Claude activity | Shimmers a row when Claude reads, searches, writes or commits it, and opens collapsed folders to show the file |
+| Git operations | Shows `git` and `gh` operations (commit, push, pull, checkout, merge, PR and more) as a status at the bottom of the pane |
+| Selection context | Passes the selected file to Claude through a `prompt.submit` hook. An `@path` mention in a prompt reveals that file in the tree |
+| Right column | The `Σ` header button cycles line changes, dates and sizes |
+| Session edits | A file Claude changed in this session shows `+N −N T1,T3`: lines added, lines removed, and the prompts that changed it. `/ledger` lists each edit by file, and a row jumps to it in the transcript |
+| Open a file | Double-click opens the default app. On macOS, Space shows the file in Quick Look |
+| Navigation | Click to select and arrow keys to move. Hover a header button to see what it does |
+| Icons | Nerd Font icons, with a plain Unicode fallback |
+| Omarchy | The pane takes its colors and background from the current theme and follows theme switches |
 
-  <img src="media/filetree-read.gif" alt="Files shimmer purple while Claude reads and searches them" width="800">
+- Line changes show `+N -N` against HEAD for changed files and folders, and nothing for unchanged rows
+- A new file shows its line count: text files up to 256 KB, the first 200 new files, counted within a second
+- Folder sizes show disk usage (`du`, or a summed listing on Windows), worked out in the background for the rows on screen and refreshed after Claude writes
+- The ledger counts only changes made with Edit, Write, MultiEdit and NotebookEdit. Changes made through shell commands are excluded
+- Outside a repo the pane checks once whether one exists, and every git call is scoped to the cwd
 
-- Git and GitHub operations via `git` and `gh` (commit, push, pull, checkout, merge, PR and more) shown as a status at the bottom of the pane
+### Examples
 
-  <img src="media/filetree-git.gif" alt="A committed file shimmers green and the footer shows the commit" width="800">
+Claude reads and searches turn files purple:
 
-- Selection-aware: the selected file is passed to Claude as context through a `prompt.submit` hook, and `@path` mentions in a prompt reveal that file in the tree
+<img src="media/filetree-read.gif" alt="Files shimmer purple while Claude reads and searches them" width="800">
 
-  <img src="media/filetree-ask.gif" alt="Selecting config.yaml in the tree and asking Claude what it changed there" width="800">
+A commit turns the committed file green and shows in the footer:
 
-- Line changes, dates or sizes in the right column: the `Σ` header button cycles them. Line changes show `+N -N` against HEAD for changed files and folders and nothing for unchanged rows; a new file shows its line count (text files up to 256 KB, the first 200 new files, counted within a second). Sizes: folders show their disk usage (`du`, or a summed listing on Windows), worked out in the background for the rows on screen and refreshed after Claude writes
-- Session edits: a file Claude changed in this session shows the lines it added and removed and the prompts that changed it, as `+N −N T1,T3`, and `/ledger` lists each edit by file, a row jumping to it in the transcript. The ledger counts only changes Claude makes with its file-editing tools (Edit, Write, MultiEdit and NotebookEdit); changes made through shell commands are not counted
-- Double-click a file to open it in its default app
-- On macOS, Space on a file shows it in Quick Look
-- Click to select, arrow keys to move through the tree
-- Hover a header button to see what it does
-- Light on large repos: outside a repo it only checks once whether one exists, and every git call is scoped to the cwd
-- Nerd Font icons with a plain Unicode fallback
-- On Omarchy, the pane takes its colors and background from the current theme and follows theme switches
+<img src="media/filetree-git.gif" alt="A committed file shimmers green and the footer shows the commit" width="800">
+
+The selected file goes to Claude as context:
+
+<img src="media/filetree-ask.gif" alt="Selecting config.yaml in the tree and asking Claude what it changed there" width="800">
 
 ### Resizing the pane
 
-You can resize the pane with the mouse, or by setting custom `pane:grow` or `pane:shrink` keybindings in `keybindings.json`
+Drag the pane edge with the mouse, or set `pane:grow` or `pane:shrink` keybindings in `keybindings.json`.
 
 <p align="center">
   <img src="media/filetree-resize.gif" alt="Dragging the filetree pane edge to resize it" width="900">
 </p>
 
+## Colors in the pane
+
+| Where | Color | Meaning |
+|---|---|---|
+| Row shimmer | Purple | Claude read or searched the file |
+| Row shimmer | Orange | Claude wrote the file |
+| Row shimmer | Green | A commit, on the committed files and the branch name in the header |
+| Footer (last git operation) | Green | commit |
+| Footer (last git operation) | Teal | push |
+| Footer (last git operation) | Blue | pull, fetch, checkout, switch, branch |
+| Footer (last git operation) | Purple | merge, rebase, cherry-pick |
+| Footer (last git operation) | Orange | stash |
+| Footer (last git operation) | Red | An operation that failed |
+| Name and badge (git status) | Green | `A` added, `?` untracked |
+| Name and badge (git status) | Yellow | `M` modified, `T` type changed |
+| Name and badge (git status) | Blue | `R` renamed, `C` copied |
+| Name and badge (git status) | Red | `D` deleted (the name is struck through), `U` merge conflict |
+| Name and badge (git status) | Grey | Git-ignored or hidden |
+| Name and badge (git status) | Accent (blue by default) | Folder with no git status |
+| Right column | Green | `+N` lines added, `?:N` untracked files in a folder |
+| Right column | Yellow | `M:N` modified files in a folder |
+| Right column | Red | `-N` lines removed, `D:N` deleted files in a folder |
+
+- A row shimmers when Claude reads, searches or writes it, then holds its color until the shimmer clears
+- The newest shimmer is bright and bold, and older shimmers still on screen are dim
+
 ## Settings
 
-All settings are in `/config` under filetree.
+| Setting | Values (default first) | What it does |
+|---|---|---|
+| Claude activity | `reads and writes`, `writes`, `reads`, `none` | Sets what shimmers. Git status, line counts and the footer status always show |
+| Follow Claude | `on`, `off` | `on` scrolls the tree to what Claude reads, writes or commits. `off` keeps the view where you put it, and highlights still show |
+| Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
+| Right column | `diff`, `date`, `age`, `size` | Sets what the right column shows when a session starts |
+| Hints | `on`, `off` | `on` shows a line under the header outside a git repo saying git status starts after `git init` |
+| Open with | empty, `preview`, or a command | Sets what double-click and Enter do |
+| Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when a Nerd Font is installed and your terminal started after it was installed, plain Unicode in the desktop app, and Nerd Font over SSH. `nerd` or `plain` forces one |
 
-- **Claude activity:** what shimmers: `reads and writes` (default), `writes`, `reads` or `none`. Git status, line counts and the git status at the bottom always show.
-- **Follow Claude:** `on` (default) scrolls the tree to what Claude reads, writes or commits; `off` keeps the view where you put it, and highlights still show.
-- **Open at start:** `on` (default) opens the pane when a session starts; `off` keeps it closed until you run `/filetree`.
-- **Right column:** `diff` (default), `date`, `age` or `size`; what the right column shows when a session starts. `diff` shows only lines added and removed against HEAD, and new files as their line count, so unchanged rows give the name the width. `age` shows how long ago a file changed in a few characters: `now`, `12m`, `3h`, `5d`, then the day (`Oct 9`) past a week and the year past a year. The `Σ` button in the header cycles dates or ages, sizes, then line changes.
-- **Hints:** `on` (default) shows a line under the header outside a git repo saying git status starts after `git init`; `off` hides it.
-- **Open with:** empty (default) opens a double-clicked file in its default app. `preview` shows it in the pane instead: Markdown rendered, code highlighted, arrow keys, Page Up/Down and the wheel to scroll, `←`/`h` or `← files` back to the tree, `↗` the default app. Otherwise a command that double-click and Enter run instead: `{path}` is the file and `{dir}` its folder, and without `{path}` the path goes last. It runs without a shell, so quote a word that holds spaces, and it should start the viewer and return rather than wait for it. Examples: `zed {path}`, `code -g {path}`, or in herdr a tab running [herdr-file-viewer](https://github.com/smarzban/herdr-file-viewer) on the file: `herdr plugin pane open --plugin herdr-file-viewer --entrypoint file-viewer --placement tab --focus --env HERDR_FILE_VIEWER_OPEN={path}`.
-- **Glyphs:** `auto` (default) uses Nerd Font icons when a Nerd Font is installed and your terminal started after it was installed, plain Unicode in the desktop app, and Nerd Font over SSH. `nerd` or `plain` forces one.
+- All settings are in `/config` under filetree
+- `diff` shows lines added and removed against HEAD, and new files as their line count, so unchanged rows give the name the width
+- `age` shows `now`, `12m`, `3h`, `5d`, then the day (`Oct 9`) past a week and the year past a year
+- The `Σ` button in the header cycles dates or ages, sizes, then line changes
+- Open with empty opens a double-clicked file in its default app
+- Open with `preview` shows the file in the pane: Markdown rendered, code highlighted, arrow keys, Page Up/Down and the wheel to scroll, `←`/`h` or `← files` back to the tree, `↗` the default app
+- Open with a command runs that command on double-click and Enter. `{path}` is the file and `{dir}` its folder, and without `{path}` the path goes last
+- The command runs without a shell, so quote a word that holds spaces. It should start the viewer and return rather than wait for it
+- Examples: `zed {path}`, `code -g {path}`, or in herdr a tab running [herdr-file-viewer](https://github.com/smarzban/herdr-file-viewer) on the file: `herdr plugin pane open --plugin herdr-file-viewer --entrypoint file-viewer --placement tab --focus --env HERDR_FILE_VIEWER_OPEN={path}`
 
 ## herdr
 
-Clicking rows needs herdr 0.9.1 or later. herdr 0.9.0 and older accept pixel mouse reporting but still send cell positions, which would put every click in the session in the wrong place, so on those versions the rows ignore the mouse and the rest of the pane and session keep working. Run `herdr update` to get row clicks.
+Row clicks need herdr 0.9.1 or later. On older versions the rows ignore the mouse, and the rest of the pane and session keep working. Run `herdr update` to get row clicks.
 
 ## Contributing
 
-Turn on the pre-commit hook once per clone; it runs `claude plugin validate` and the plugin tests before each commit that touches the plugin:
+Turn on the pre-commit hook once per clone. It runs `claude plugin validate` and the plugin tests before each commit that touches the plugin:
 
 ```bash
 git config core.hooksPath .githooks
