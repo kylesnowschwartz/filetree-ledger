@@ -419,7 +419,7 @@ export const register: Register = (on, options) => {
       onSearch: v => void searcher.search(ioFor($), v),
       onJump: v => void searcher.jump(ioFor($), v),
       onClosePreview: () => void previewer.close(ioFor($)),
-      wantSizes: dirs => sizer.want(ioFor($), dirs),
+      wantSizes: dirs => sizer.want(ioFor($), dirs, t.dirSizes),
       onPlaced: placed => {
         viewport.view = placed
       },

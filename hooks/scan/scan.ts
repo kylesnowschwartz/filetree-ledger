@@ -5,12 +5,12 @@ import type { createActivityLog } from '../activity/log'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from '../edits/result'
 import type { createFlasher } from '../flash/flash'
 import type { Io } from '../io'
-import { dirname, inside, join, posix, rootOfDisk, underAny } from '../paths/posix'
+import { dirname, inside, join, posix, relative, rootOfDisk, underAny } from '../paths/posix'
 import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
-import { pruneArgs } from '../paths/prune'
+import { pruneArgs, prunedUnder } from '../paths/prune'
 import type { createPreviewer } from '../preview/preview'
 import type { createSearcher } from '../search/search'
 import type { Host } from '../host/host'
@@ -115,6 +115,10 @@ export function createScanner(deps: ScanDeps) {
     const listed = await lister.loadDirs(io, dirs)
     if (!fresh.top && since.os === 'win32')
       for (const kids of listed.values()) for (const n of kids) if (n.mtime > since.ms && hits.length < FIND_LIMIT) hits.push(n.id)
+    // Sizes go stale above each change, and in and above the folders the scan does not look into.
+    const deep = (dir: string) => !fresh.top && since.os !== 'win32' && relative(root, dir).split('/').length >= NO_REPO_DEPTH
+    const blind = (dir: string) => prunedUnder(root, deps.host.home, dir) || underAny(dir, ignored, root) || deep(dir)
+    await deps.sizer.stale(io, [...found.hits, ...hits, ...found.gone].filter(p => inside(root, p)), blind)
     await io.tree.patch(cur => {
       const ids = new Set(cur.nodes.map(n => n.id))
       return { expanded: cur.expanded.filter(id => ids.has(id)) }
@@ -170,10 +174,7 @@ export function createScanner(deps: ScanDeps) {
     else if (!t.top && (await io.fs.exists(join(t.root, '.git')))) await detectRepo(io)
     const probed = await io.tree.get()
     if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(io)
-    if (writes) {
-      deps.searcher.forget()
-      await deps.sizer.stale(io)
-    }
+    if (writes) deps.searcher.forget()
     const fresh = await io.tree.get()
     const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads }
     const tones: Record<string, Tone> = {}

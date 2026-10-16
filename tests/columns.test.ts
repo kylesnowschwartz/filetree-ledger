@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { paneProps, type Ran, STAMP, texts, world } from './world'
+import { paneProps, type Ran, STAMP, texts, type World, world } from './world'
 
 test('size column: the button moves from dates to sizes, folders are sized with du, an edit re-sizes its folders, then line changes and dates follow', { timeoutMs: 20_000, options: { column: 'date' } }, async ($, on) => {
   const ran: Ran = []
@@ -77,6 +77,105 @@ test('a folder whose size job goes stale mid-run is sized again instead of waiti
   await clock.advance(1_500)
   await clock.settle()
   expect(await texts(ui)).toContain(' 2.0 M')
+  await ui.unmount()
+})
+
+// A repo with src, lib and node_modules folders, each sized once with du before the test goes on.
+async function sizedRepo($: any, on: any, extra: Partial<World> = {}) {
+  const ran: Ran = []
+  const root = '/home/k/proj'
+  const w: World = {
+    os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root,
+    dirs: { [root]: [['src', 'dir'], ['lib', 'dir'], ['node_modules', 'dir']], [`${root}/src`]: [['a.ts', 'file']], [`${root}/lib`]: [['b.ts', 'file']], [`${root}/node_modules`]: [['x.js', 'file']] },
+    status: '## main\0', numstat: '',
+    du: { [`${root}/src`]: `2048\t${root}/src\n`, [`${root}/lib`]: `3072\t${root}/lib\n`, [`${root}/node_modules`]: `5120\t${root}/node_modules\n` },
+    ...extra,
+  }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  const shown = await texts(ui)
+  for (const size of [' 2.0 M', ' 3.0 M', ' 5.0 M']) expect(shown).toContain(size)
+  expect(shown).not.toContain('…')
+  const sizedAgain = (dir: string) => ran.filter(a => a[0] === 'du' && a.at(-1) === `${root}/${dir}`).length - 1
+  return { ran, root, w, clock, ui, sizedAgain }
+}
+
+test('a folder sized before a command writes into it keeps its size on screen while du measures it again, then shows the new size', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const { root, w, clock, ui, sizedAgain } = await sizedRepo($, on)
+  w.du = { ...w.du, [`${root}/src`]: `4096\t${root}/src\n` }
+  // node_modules is measured again after every writing command, so both measurements are slow.
+  w.duDelays = [1_000, 1_000]
+  w.find = `${root}/src/a.ts\0`
+  await $.tool.call({ tool: 'Bash', command: 'echo hi > src/a.ts' } as any)
+  await clock.settle()
+  expect(sizedAgain('src')).toBe(1)
+  const pending = await texts(ui)
+  expect(pending).toContain(' 2.0 M')
+  expect(pending).not.toContain('…')
+  await clock.advance(1_500)
+  await clock.settle()
+  const after = await texts(ui)
+  expect(after).toContain(' 4.0 M')
+  expect(after).not.toContain(' 2.0 M')
+  await ui.unmount()
+})
+
+test('a command that changes one file sizes again only the folders above that file, not a sibling folder', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const { root, w, clock, ui, sizedAgain } = await sizedRepo($, on)
+  w.find = `${root}/src/a.ts\0`
+  await $.tool.call({ tool: 'Bash', command: 'echo hi > src/a.ts' } as any)
+  await clock.settle()
+  expect(sizedAgain('src')).toBe(1)
+  expect(sizedAgain('lib')).toBe(0)
+  await ui.unmount()
+})
+
+test('a shown node_modules folder is sized again after a command even though the change scan does not look inside it', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const { root, w, clock, ui, sizedAgain } = await sizedRepo($, on)
+  w.find = ''
+  w.du = { ...w.du, [`${root}/node_modules`]: `6144\t${root}/node_modules\n` }
+  await $.tool.call({ tool: 'Bash', command: 'npm install' } as any)
+  await clock.settle()
+  expect(sizedAgain('node_modules')).toBe(1)
+  expect(sizedAgain('src')).toBe(0)
+  expect(await texts(ui)).toContain(' 6.0 M')
+  await ui.unmount()
+})
+
+test('an edit keeps its folder size on screen until du measures the folder again', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const { root, w, clock, ui, sizedAgain } = await sizedRepo($, on)
+  w.du = { ...w.du, [`${root}/src`]: `4096\t${root}/src\n` }
+  w.duDelays = [1_000]
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/src/a.ts`, old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  expect(sizedAgain('src')).toBe(1)
+  expect(sizedAgain('lib')).toBe(0)
+  const pending = await texts(ui)
+  expect(pending).toContain(' 2.0 M')
+  expect(pending).not.toContain('…')
+  await clock.advance(1_500)
+  await clock.settle()
+  expect(await texts(ui)).toContain(' 4.0 M')
+  await ui.unmount()
+})
+
+test('a folder that goes stale while du measures it is measured again rather than keeping the measurement that started first', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
+  const { root, w, clock, ui, sizedAgain } = await sizedRepo($, on)
+  w.duDelays = [1_000]
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/src/a.ts`, old_string: 'a', new_string: 'b' } as any)
+  await clock.settle()
+  expect(sizedAgain('src')).toBe(1)
+  w.du = { ...w.du, [`${root}/src`]: `4096\t${root}/src\n` }
+  await $.tool.call({ tool: 'Edit', file_path: `${root}/src/a.ts`, old_string: 'b', new_string: 'c' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(' 2.0 M')
+  await clock.advance(1_500)
+  await clock.settle()
+  expect(sizedAgain('src')).toBe(2)
+  expect(await texts(ui)).toContain(' 4.0 M')
   await ui.unmount()
 })
 

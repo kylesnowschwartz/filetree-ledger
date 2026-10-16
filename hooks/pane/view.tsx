@@ -45,6 +45,7 @@ export type PaneInput = {
   onSearch: (query: string) => void
   onJump: (query: string) => void
   onClosePreview: () => void
+  // Hands over the shown folders; the sizer measures those with no size or a stale one.
   wantSizes: (dirs: string[]) => void
   onPlaced: (view: View) => void
 }
@@ -101,7 +102,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const following = followClaude && t.flash !== null
   const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
   input.onPlaced({ from, max })
-  if (t.column === 'size') input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir' && !(r.node.id in t.dirSizes)).map(r => r.node.id))
+  if (t.column === 'size') input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir').map(r => r.node.id))
   const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
   const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
   const columnName = { time: input.showAge ? 'ages' : 'dates', size: 'sizes', diff: 'line changes' }
