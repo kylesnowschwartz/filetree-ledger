@@ -54,7 +54,7 @@ Or inside a Claude Code session:
 | Git operations | Shows `git` and `gh` operations (commit, push, pull, checkout, merge, PR and more) as a status at the bottom of the pane |
 | Selection context | Passes the selected file to Claude through a `prompt.submit` hook. An `@path` mention in a prompt reveals that file in the tree |
 | Right column | The `Σ` header button cycles line changes, dates and sizes |
-| Session edits | A file Claude changed in this session shows `+N −N T1,T3`: lines added, lines removed, and the prompts that changed it. `/ledger` lists each edit by file, and a row jumps to it in the transcript |
+| Session edits | With the Session edits setting on, a file Claude changed in this session shows `+N −N T1,T3` in the tree: lines added, lines removed, and the prompts that changed it. `/ledger` lists each edit by file, and a row jumps to it in the transcript |
 | Open a file | Double-click opens the default app. On macOS, Space shows the file in Quick Look |
 | Navigation | Click to select and arrow keys to move. Hover a header button to see what it does |
 | Icons | Nerd Font icons, with a plain Unicode fallback |
@@ -127,6 +127,7 @@ Drag the pane edge with the mouse, or set `pane:grow` or `pane:shrink` keybindin
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
 | Right column | `diff`, `date`, `age`, `size` | Sets what the right column shows when a session starts |
 | Hints | `on`, `off` | `on` shows a line under the header outside a git repo saying git status starts after `git init` |
+| Session edits | `off`, `on` | `on` shows the lines added and removed by Claude's Edit, Write, MultiEdit and NotebookEdit calls, and the prompts that made them, on file rows in the tree. `/ledger` lists every edit either way |
 | Open with | empty, `preview`, or a command | Sets what double-click and Enter do |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when a Nerd Font is installed and your terminal started after it was installed, plain Unicode in the desktop app, and Nerd Font over SSH. `nerd` or `plain` forces one |
 

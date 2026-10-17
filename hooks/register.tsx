@@ -394,7 +394,8 @@ export const register: Register = (on, options) => {
     // Drawing is pure, so the rebuild runs once this draw is done.
     if (rootChoice.owesRebuild && !t.root) $.clock.after(0, () => void rebuildAfterClear($).catch(() => undefined))
     const theme: Theme = (await $.state.get(THEME)).value ?? DEFAULT_THEME
-    const edited = badgesFor((await $.state.get(LEDGER)).value)
+    // With the setting off the rows draw no badges, so the pane has no reason to read the ledger.
+    const edited = settings.showEdits ? badgesFor((await $.state.get(LEDGER)).value) : {}
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
     // there it draws every row and lets the engine scroll the body.
     viewport.nativeScroll = e.surface === 'desktop'

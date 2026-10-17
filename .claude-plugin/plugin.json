@@ -79,6 +79,16 @@
         "off"
       ]
     },
+    "edits": {
+      "type": "string",
+      "title": "Session edits",
+      "description": "on: file rows in the tree show the lines added and removed by Claude's Edit, Write, MultiEdit and NotebookEdit calls this session, and the prompts that made them (+9 −3 T10). off: rows show no edits. /ledger lists every edit either way.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
+    },
     "open": {
       "type": "string",
       "title": "Open with",

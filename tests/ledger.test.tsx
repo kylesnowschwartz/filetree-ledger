@@ -158,7 +158,7 @@ test('only the first 35 edits get hotkeys; the rest stay pressable', { timeoutMs
   await pane.unmount()
 })
 
-test('the tree badges a file the session changed with its counts and turns, and leaves the others alone', { timeoutMs: 20_000 }, async ($, on) => {
+test('the tree badges a file the session changed with its counts and turns, and leaves the others alone', { timeoutMs: 20_000, options: { edits: 'on' } }, async ($, on) => {
   const clock = world(on, builtins)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()
@@ -178,6 +178,25 @@ test('the tree badges a file the session changed with its counts and turns, and 
   expect(right(`${ROOT}/README.md`)).not.toContain('−')
   expect(right(`${ROOT}/src`)).not.toContain('T1')
   await ui.unmount()
+})
+
+test('with the Session edits setting at its default the tree shows no badge while the ledger still lists the edit', { timeoutMs: 20_000 }, async ($, on) => {
+  const clock = world(on, builtins)
+  await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(70) })
+  await clock.settle()
+  await typed($, 'edit a', 't1')
+  await $.tool.call({ tool: 'Edit', tool_use_id: 'e1', file_path: `${ROOT}/src/a.ts`, old_string: 'old', new_string: 'new\nmore' } as any)
+  await clock.settle()
+  const rows = (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; right: { text: string }[] }[])
+  const row = rows.find(r => r.id === `${ROOT}/src/a.ts`)
+  expect(row, 'a.ts is drawn').toBeDefined()
+  expect(row?.right.map(s => s.text).join('')).not.toContain('T1')
+  await ui.unmount()
+  const pane = await ledgerPane($)
+  expect((await pane.find({ key: 'edit:e1' }))?.text).toBe('T1 main Edit +2 −1 edit a')
+  await pane.unmount()
 })
 
 test('a background agent edit landing turns later keeps its spawn turn, and only typed prompts count as turns', { timeoutMs: 20_000 }, async ($, on) => {
@@ -202,7 +221,7 @@ test('a background agent edit landing turns later keeps its spawn turn, and only
   await pane.unmount()
 })
 
-test('a relative write badges and lists the file under the session directory', { timeoutMs: 20_000 }, async ($, on) => {
+test('a relative write badges and lists the file under the session directory', { timeoutMs: 20_000, options: { edits: 'on' } }, async ($, on) => {
   const clock = world(on, builtins)
   await $.session.start({ cwd: ROOT, surface: 'terminal', isInteractive: true })
   await clock.settle()

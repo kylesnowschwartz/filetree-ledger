@@ -17,6 +17,8 @@ export type Settings = Readonly<{
   // True when the right column shows ages instead of dates.
   showAge: boolean
   showHints: boolean
+  // True when file rows show the lines and prompts of Claude's edits this session.
+  showEdits: boolean
   // False when the pane stays closed at session start until /filetree opens it.
   opensAtStart: boolean
 }>
@@ -32,6 +34,7 @@ export function readSettings(options: PluginOptions | undefined): Settings {
     columnDefault: options?.column === 'size' ? 'size' : options?.column === 'date' || options?.column === 'age' ? 'time' : 'diff',
     showAge: options?.column === 'age',
     showHints: options?.hints !== 'off',
+    showEdits: options?.edits === 'on',
     opensAtStart: options?.start !== 'off',
   })
 }
