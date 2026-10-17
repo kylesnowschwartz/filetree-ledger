@@ -428,5 +428,8 @@ test('the branch row says clean when the repo has no changed files and no change
   expect(dirty).not.toContain('" clean"')
   expect(dirty).toContain('" +3"')
   expect(dirty).toContain('" M:1"')
+  const rows = JSON.stringify(await ui.drawn({ in: 'rows' }))
+  expect(rows).toContain('"children":[" M"]')
+  expect(rows).not.toContain('M:1')
   await ui.unmount()
 })

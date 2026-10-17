@@ -25,6 +25,7 @@ export function emptyTree(root: string): FileTree {
     column: 'diff',
     dirSizes: {},
     git: {},
+    folderStatus: {},
     diff: {},
     newLines: {},
     ignored: [],

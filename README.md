@@ -60,7 +60,7 @@ Or inside a Claude Code session:
 | Icons | Nerd Font icons, with a plain Unicode fallback |
 | Omarchy | The pane takes its colors and background from the current theme and follows theme switches |
 
-- Line changes show `+N -N` against HEAD for changed files and folders, and nothing for unchanged rows
+- Line changes show `+N -N` against HEAD for changed files and closed folders, and nothing for unchanged rows
 - A new file shows its line count: text files up to 256 KB, the first 200 new files, counted within a second
 - Folder sizes show disk usage (`du`, or a summed listing on Windows), worked out in the background for the rows on screen and refreshed after Claude writes
 - The ledger counts only changes made with Edit, Write, MultiEdit and NotebookEdit. Changes made through shell commands are excluded
@@ -104,13 +104,17 @@ Drag the pane edge with the mouse, or set `pane:grow` or `pane:shrink` keybindin
 | Name and badge (git status) | Green | `A` added, `?` untracked |
 | Name and badge (git status) | Yellow | `M` modified, `T` type changed |
 | Name and badge (git status) | Blue | `R` renamed, `C` copied |
-| Name and badge (git status) | Red | `D` deleted (the name is struck through), `U` merge conflict |
+| Name and badge (git status) | Red | `D` deleted (a file's name is struck through), `U` merge conflict |
 | Name and badge (git status) | Grey | Git-ignored or hidden |
 | Name and badge (git status) | Accent (blue by default) | Folder with no git status |
-| Right column | Green | `+N` lines added, `?:N` untracked files in a folder |
-| Right column | Yellow | `M:N` modified files in a folder |
-| Right column | Red | `-N` lines removed, `D:N` deleted files in a folder |
+| Right column | Green | `+N` lines added |
+| Right column | Red | `-N` lines removed |
+| Header (whole repo) | Green | `?:N` new files, untracked or staged |
+| Header (whole repo) | Yellow | `M:N` modified files |
+| Header (whole repo) | Red | `D:N` deleted files |
 
+- A folder takes one git letter for all the files inside it: the first of `U`, `?`, `M`, `A`, `D`, `T`, `R`, `C` that any file inside has. Its name and icon use that letter's color
+- A closed folder shows the letter and its `+N -N`. An open folder shows neither, because its files show their own, and keeps the letter's color on its name
 - A row shimmers when Claude reads, searches or writes it, then holds its color until the shimmer clears
 - The newest shimmer is bright and bold, and older shimmers still on screen are dim
 

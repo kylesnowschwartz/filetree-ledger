@@ -1,4 +1,4 @@
-import type { FileCounts, FileTree, Theme } from '../../types'
+import type { FileCounts, FileTree, GitLetter, Theme } from '../../types'
 import { TONES } from '../flash/tones'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
 import { dirname, underAny } from '../paths/posix'
@@ -63,26 +63,29 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
-  const isIgnored = !status && underAny(n.id, ignored, t.root)
-  const gitColor = status === 'D' || status === 'U' ? theme.urgent : status ? (GIT_COLOR[status] ?? theme.muted) : undefined
+  // A folder is coloured by its folder letter, open or closed; it shows the letter and its line totals only while closed.
+  const mark = n.kind === 'dir' ? (t.folderStatus[n.id] ?? status) : status
+  const isIgnored = !mark && underAny(n.id, ignored, t.root)
+  const colorOf = (l: GitLetter | undefined) => (l === 'D' || l === 'U' ? theme.urgent : l ? (GIT_COLOR[l] ?? theme.muted) : undefined)
+  const gitColor = colorOf(mark)
+  const shut = n.kind !== 'dir' || !r.open
+  const letter = shut ? mark : undefined
   const isBright = bright.has(n.id)
   const isDim = !isBright && dimmed.has(n.id)
   const tone = t.flash?.tones[n.id] ?? 'orange'
   const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
   const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
-  const fresh = t.column === 'diff' ? (t.newLines[n.id] ?? 0) : 0
-  const changed = t.diff[n.id]
+  const fresh = shut && t.column === 'diff' ? (t.newLines[n.id] ?? 0) : 0
+  const changed = shut ? t.diff[n.id] : undefined
   const loc = fresh ? { added: (changed?.added ?? 0) + fresh, removed: changed?.removed ?? 0 } : changed
   const size = () =>
     n.kind === 'dir' ? (n.id in t.dirSizes ? formatSize(t.dirSizes[n.id] ?? -1) : '…') : n.kind === 'file' || (n.kind === 'link' && n.size > 0) ? formatSize(n.size) : ''
   const time = () => (loc || n.kind !== 'file' ? '' : showAge ? age(n.mtime, now) : stamp(n.mtime))
   const meta = t.column === 'size' ? size() : t.column === 'time' ? time() : ''
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
-  const dirCounts = n.kind === 'dir' ? countSegs(t.counts[n.id], theme) : []
-  const badge = dirCounts.length ? '' : status ? ` ${status}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
-  const countsText = dirCounts.map(c => c.text).join('')
+  const badge = letter ? ` ${letter}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
   const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
-  const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - countsText.length - session.length)
+  const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - session.length)
   const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
   const isRepo = n.kind === 'dir' && n.id === t.top
@@ -105,8 +108,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   if (meta) right.push({ text: ` ${meta}`, color: theme.muted })
   if (loc && loc.added > 0) right.push({ text: ` +${loc.added}`, color: ADD_COLOR })
   if (loc && loc.removed > 0) right.push({ text: ` -${loc.removed}`, color: DEL_COLOR })
-  right.push(...dirCounts)
-  if (badge) right.push({ text: badge, color: status ? gitColor : theme.muted, bold: true })
+  if (badge) right.push({ text: badge, color: colorOf(letter) ?? theme.muted, bold: true })
   return { id: n.id, left: clean(left), right: clean(right) }
 }
 

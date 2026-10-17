@@ -64,6 +64,8 @@ export type FileTree = {
   column: Column
   dirSizes: Record<string, number>
   git: Record<string, GitLetter>
+  // The one letter a folder shows: the most pressing status among it and everything below it.
+  folderStatus: Record<string, GitLetter>
   // Lines added and removed against HEAD, per file and summed into each folder above it.
   diff: Record<string, LineCounts>
   // Lines of new files, per file and summed into each folder above it; counted only while the column shows line changes.

@@ -234,7 +234,7 @@ test('age column: files show how long ago they changed, the button cycles ages, 
   await ui.unmount()
 })
 
-test('line changes column by default: unchanged files show nothing, changed files their counts, a new file its lines, folders the sums', { timeoutMs: 20_000 }, async ($, on) => {
+test('line changes column by default: unchanged files show nothing, changed files their counts, a new file its lines, closed folders the sums', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const clock = world(on, {
@@ -247,6 +247,9 @@ test('line changes column by default: unchanged files show nothing, changed file
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
   await clock.settle()
+  const closed = await texts(ui)
+  expect(closed).toContain('"text":" +9","color"')
+  expect(closed).toContain('"text":" ?","color"')
   await ui.post({ press: `${root}/src` }, { in: 'rows' })
   await clock.settle()
   const shown = await texts(ui)
@@ -255,7 +258,7 @@ test('line changes column by default: unchanged files show nothing, changed file
   expect(shown).toContain('"text":" +3","color"')
   expect(shown).toContain('"text":" +2","color"')
   expect(shown).toContain('"text":" +4","color"')
-  expect(shown).toContain('"text":" +9","color"')
+  expect(shown).not.toContain(' +9')
   expect(ran.some(a => a[0] === 'du')).toBe(false)
   await ui.unmount()
 })

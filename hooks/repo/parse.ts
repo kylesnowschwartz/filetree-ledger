@@ -3,6 +3,7 @@ import { dirname, join } from '../paths/posix'
 
 export type GitStatus = {
   git: Record<string, GitLetter>
+  folderStatus: Record<string, GitLetter>
   ignored: string[]
   untrackedDirs: string[]
   branch: Branch | null
@@ -28,6 +29,7 @@ export function mapper(root: string, prefix: string): (rel: string) => string | 
 export function parseGit(stdout: string, root: string, prefix: string): GitStatus {
   const map = mapper(root, prefix)
   const git: Record<string, GitLetter> = {}
+  const folderStatus: Record<string, GitLetter> = {}
   const ignored: string[] = []
   const untrackedDirs: string[] = []
   const files: Record<string, Change> = {}
@@ -59,14 +61,16 @@ export function parseGit(stdout: string, root: string, prefix: string): GitStatu
           : ((['D', 'M', 'R', 'C', 'A', 'T'] as const).find(c => xy.includes(c)) ?? '')
     if (!letter) continue
     git[path] = stronger(git[path], letter)
+    folderStatus[path] = stronger(folderStatus[path], letter, FOLDER_PRIORITY)
     let dir = dirname(path)
     while (dir.length >= root.length && (dir !== '/' || root === '/')) {
       git[dir] = stronger(git[dir], letter)
+      folderStatus[dir] = stronger(folderStatus[dir], letter, FOLDER_PRIORITY)
       if (dir === root) break
       dir = dirname(dir)
     }
   }
-  return { git, ignored, untrackedDirs, branch, files }
+  return { git, folderStatus, ignored, untrackedDirs, branch, files }
 }
 
 export function parseNumstat(stdout: string, root: string, prefix: string, into: Record<string, LineCounts>): void {
@@ -123,8 +127,10 @@ export function rollCounts(files: Record<string, Change>, root: string): Record<
 }
 
 const PRIORITY: GitLetter[] = ['U', 'D', 'M', 'T', 'R', 'C', 'A', '?']
+// The order a folder's one letter is picked in: conflicts first, then untracked files, then edits.
+const FOLDER_PRIORITY: GitLetter[] = ['U', '?', 'M', 'A', 'D', 'T', 'R', 'C']
 
-export function stronger(a: GitLetter | undefined, b: GitLetter): GitLetter {
+export function stronger(a: GitLetter | undefined, b: GitLetter, order = PRIORITY): GitLetter {
   if (!a) return b
-  return PRIORITY.indexOf(b) < PRIORITY.indexOf(a) ? b : a
+  return order.indexOf(b) < order.indexOf(a) ? b : a
 }

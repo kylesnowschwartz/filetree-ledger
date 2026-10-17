@@ -37,6 +37,17 @@ test('a conflict outranks every other letter on the folders above it', () => {
   expect(status.files['/r/conflict.ts']).toBe('mod')
 })
 
+test('each folder takes one letter from what is below it: a conflict, then untracked, modified, added, deleted', () => {
+  const status = parseGit(' D a/gone.ts\0A  a/b/new.ts\0 M a/b/c/x.ts\0?? a/b/c/d/y.ts\0UU a/b/c/d/e/z.ts\0', ROOT, '')
+  expect(status.folderStatus).toMatchObject({ '/r': 'U', '/r/a/b/c/d/e': 'U', '/r/a/b/c/d/y.ts': '?' })
+  const plain = parseGit(' D a/gone.ts\0A  a/b/new.ts\0 M a/b/c/x.ts\0?? a/b/c/d/y.ts\0', ROOT, '')
+  expect(plain.folderStatus).toMatchObject({ '/r/a': '?', '/r/a/b/c/d': '?' })
+  expect(parseGit(' D a/gone.ts\0A  a/b/new.ts\0 M a/b/c/x.ts\0', ROOT, '').folderStatus).toMatchObject({ '/r/a': 'M', '/r/a/b/c': 'M' })
+  expect(parseGit(' D a/gone.ts\0A  a/b/new.ts\0', ROOT, '').folderStatus).toMatchObject({ '/r/a': 'A', '/r/a/b': 'A' })
+  expect(parseGit(' D a/gone.ts\0R  a/b.ts\0old.ts\0', ROOT, '').folderStatus['/r/a']).toBe('D')
+  expect(plain.git['/r/a']).toBe('D')
+})
+
 test('added files count as new, deleted files as deleted, and an added file deleted again as deleted', () => {
   const status = parseGit('A  c.ts\0 D gone.ts\0AD x.ts\0', ROOT, '')
   expect(status.files).toEqual({ '/r/c.ts': 'new', '/r/gone.ts': 'del', '/r/x.ts': 'del' })

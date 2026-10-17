@@ -4,6 +4,7 @@ import type { FileNode } from '../types'
 import { TONES } from '../hooks/flash/tones'
 import { GIT_COLOR } from '../hooks/glyphs/icons'
 import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
+import { parseGit } from '../hooks/repo/parse'
 import { DEFAULT_THEME } from '../hooks/theme/theme'
 import { BRANCH_ROW, emptyTree, type Row } from '../hooks/tree/model'
 
@@ -42,14 +43,60 @@ test('a file row: indent, caret space, glyph, name, then its edit badge, line co
   ])
 })
 
-test('a folder row shows its caret and counts; an ignored file is muted with the ignored badge', async () => {
-  const ctx = context({ counts: { '/r/src': { added: 1, modified: 2, deleted: 0 } }, ignored: ['/r/dist'] })
-  const dir = rowSpec(row(node('/r/src', 'dir'), 0, true), ctx)
-  expect(text(dir.left)).toBe('▾ ■ src')
-  expect(text(dir.right)).toBe(' ?:1 M:2')
+test('a folder row shows its caret and one git letter; an ignored file is muted with the ignored badge', async () => {
+  const ctx = context({ git: { '/r/src': 'M' }, folderStatus: { '/r/src': '?' }, counts: { '/r/src': { added: 1, modified: 2, deleted: 0 } }, ignored: ['/r/dist'] })
+  const dir = rowSpec(row(node('/r/src', 'dir')), ctx)
+  expect(text(dir.left)).toBe('▸ ■ src')
+  expect(text(dir.right)).toBe(' ?')
   const ignored = rowSpec(row(node('/r/dist/x.js')), ctx)
   expect(ignored.left[3]).toMatchObject({ color: theme.muted })
   expect(text(ignored.right)).toBe(' ⊘')
+})
+
+test('a closed folder shows one letter for what is below it, coloured to match: untracked over modified, a conflict over everything', async () => {
+  const mixed = parseGit(' M src/a.ts\0?? src/b.ts\0', '/r', '')
+  const src = rowSpec(row(node('/r/src', 'dir')), context({ git: mixed.git, folderStatus: mixed.folderStatus }))
+  expect(src.right).toEqual([{ text: ' ?', color: GIT_COLOR['?'], bold: true }])
+  expect(src.left[2]).toEqual({ text: '■ ', color: GIT_COLOR['?'] })
+  expect(src.left[3]).toMatchObject({ text: 'src', color: GIT_COLOR['?'] })
+  const gone = parseGit(' D old/a.ts\0', '/r', '')
+  expect(rowSpec(row(node('/r/old', 'dir')), context({ git: gone.git, folderStatus: gone.folderStatus })).left[3]).toEqual({ text: 'old', color: theme.urgent, bold: false, strike: false })
+  const conflicted = parseGit(' M src/a.ts\0?? src/b.ts\0 D src/c.ts\0UU src/lib/d.ts\0', '/r', '')
+  const ctx = context({ git: conflicted.git, folderStatus: conflicted.folderStatus })
+  expect(rowSpec(row(node('/r/src', 'dir')), ctx).right).toEqual([{ text: ' U', color: theme.urgent, bold: true }])
+  expect(text(rowSpec(row(node('/r/src/lib', 'dir'), 1), ctx).right)).toBe(' U')
+  const fresh = parseGit('?? new/\0', '/r', '')
+  const untracked = context({ git: fresh.git, folderStatus: fresh.folderStatus, untrackedDirs: fresh.untrackedDirs })
+  expect(text(rowSpec(row(node('/r/new', 'dir')), untracked).right)).toBe(' ?')
+  expect(text(rowSpec(row(node('/r/new/sub', 'dir'), 1), untracked).right)).toBe(' ?')
+})
+
+test('an open folder shows no letter and no line totals while its files keep theirs; a closed one shows both', async () => {
+  const ctx = context({
+    column: 'diff',
+    git: { '/r/src/a.ts': 'M', '/r/src/b.ts': '?', '/r/src': 'M' },
+    folderStatus: { '/r/src/a.ts': 'M', '/r/src/b.ts': '?', '/r/src': '?' },
+    diff: { '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src': { added: 3, removed: 1 } },
+    newLines: { '/r/src/b.ts': 2, '/r/src': 2 },
+  })
+  const closed = rowSpec(row(node('/r/src', 'dir')), ctx)
+  expect(text(closed.right)).toBe(' +5 -1 ?')
+  const open = rowSpec(row(node('/r/src', 'dir'), 0, true), ctx)
+  expect(open.right).toEqual([{ text: '  ', color: theme.muted, bold: true }])
+  expect(open.left.slice(2)).toEqual(closed.left.slice(2))
+  expect(open.left[3]).toMatchObject({ text: 'src', color: GIT_COLOR['?'] })
+  expect(text(rowSpec(row(node('/r/src/a.ts'), 1), ctx).right)).toBe(' +3 -1 M')
+  expect(text(rowSpec(row(node('/r/src/b.ts'), 1), ctx).right)).toBe(' +2 ?')
+  const sized = context({ column: 'size', dirSizes: { '/r/src': 2048 }, folderStatus: { '/r/src': 'M' }, diff: { '/r/src': { added: 3, removed: 1 } } })
+  expect(text(rowSpec(row(node('/r/src', 'dir')), sized).right)).toBe(' 2.0 K +3 -1 M')
+  expect(text(rowSpec(row(node('/r/src', 'dir'), 0, true), sized).right)).toBe(' 2.0 K  ')
+})
+
+test('a folder letter takes its share of the width, so a long folder name is cut to fit', async () => {
+  const ctx = context({ folderStatus: { [`/r/${'n'.repeat(40)}`]: 'M' }, diff: { [`/r/${'n'.repeat(40)}`]: { added: 12, removed: 3 } } }, { width: 24 })
+  const spec = rowSpec(row(node(`/r/${'n'.repeat(40)}`, 'dir')), ctx)
+  expect(text(spec.right)).toBe(' +12 -3 M')
+  expect(spec.left[3]?.text).toBe(`${'n'.repeat(8)}…`)
 })
 
 test('a file under an untracked folder reads as untracked; size mode shows sizes and … for an unmeasured folder', async () => {

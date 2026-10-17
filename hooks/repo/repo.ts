@@ -131,6 +131,7 @@ export function createRefresher() {
         cur.root === root
           ? {
               git: parsed.git,
+              folderStatus: parsed.folderStatus,
               ignored: parsed.ignored,
               untrackedDirs: parsed.untrackedDirs,
               branch: parsed.branch,
