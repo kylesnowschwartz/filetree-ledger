@@ -316,6 +316,19 @@ export const register: Register = (on, options) => {
     return result
   })
 
+  // The worktree tools move the session's directory; the scan slice follows a shell cd. A subagent's
+  // call reads the subagent's directory, which the tree does not follow. The session can take the
+  // new directory just after the tool returns, so a call that finds it unchanged looks again shortly
+  // after. The worktree tools are not in every build's tool types, so the matcher is a pattern.
+  on('tool.call', { tool: /^(?:EnterWorktree|ExitWorktree)$/ }, async ($, e, next) => {
+    const result = await next(e)
+    if (result.deny || result.isError || e.agentId) return result
+    void followCwd($).then(moved => {
+      if (!moved) $.clock.after(400, () => void followCwd($))
+    })
+    return result
+  })
+
   on('ui.message', async ($, e, next) => paneInput.onMessage(ioFor($), paneActionsFor($), e, next))
 
   // A /clear starts a session in the same process with no session.start. The engine empties the

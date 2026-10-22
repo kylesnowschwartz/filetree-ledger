@@ -146,6 +146,50 @@ test('a cwd change moves the tree and drops the old selection before the next pr
   await ui.unmount()
 })
 
+test('the worktree tools move the tree, as the call returns or just after it, and a subagent call does not', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const a = '/home/k/repo'
+  const wt = `${a}/.claude/worktrees/x`
+  const sub = `${a}/.claude/worktrees/y`
+  const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: a, top: '', dirs: { [a]: [['a.txt', 'file']], [wt]: [['x.txt', 'file']], [sub]: [['y.txt', 'file']] }, status: '', numstat: '' }
+  const clock = world(on, w, ran)
+  await $.session.start({ cwd: a, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.settle()
+  w.tool = e => {
+    if (e.tool !== 'EnterWorktree') return undefined
+    w.cwd = wt
+    return { result: { worktreePath: wt, message: '' } }
+  }
+  await $.tool.call({ tool: 'EnterWorktree', name: 'x' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(`"id":"${wt}/x.txt"`)
+  w.tool = e => {
+    if (e.tool !== 'ExitWorktree') return undefined
+    void clock.sleep(100).then(() => {
+      w.cwd = a
+    })
+    return { result: { action: 'keep', originalCwd: a, worktreePath: wt, message: '' } }
+  }
+  await $.tool.call({ tool: 'ExitWorktree', action: 'keep' } as any)
+  await clock.settle()
+  expect(await texts(ui)).toContain(`"id":"${wt}/x.txt"`)
+  await clock.advance(500)
+  expect(await texts(ui)).toContain(`"id":"${a}/a.txt"`)
+  w.tool = e => {
+    if (e.tool !== 'EnterWorktree') return undefined
+    w.cwd = sub
+    return { result: { worktreePath: sub, message: '' } }
+  }
+  await $.tool.call({ tool: 'EnterWorktree', name: 'y', agentId: 'ab12cdag10123456789' } as any)
+  await clock.advance(500)
+  const shown = await texts(ui)
+  expect(shown).toContain(`"id":"${a}/a.txt"`)
+  expect(shown).not.toContain('y.txt')
+  await ui.unmount()
+})
+
 test('open at start off: no pane at start, on a cwd change or a prompt, until /filetree opens it', { timeoutMs: 20_000, options: { start: 'off' } }, async ($, on) => {
   const ran: Ran = []
   const a = '/home/k/repo-a'
