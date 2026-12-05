@@ -10,12 +10,12 @@ This repository is a maintained copy of [claude-code-filetree](https://github.co
 
 | Requirement | Value |
 |---|---|
-| Claude Code | 2.1.337. The mod's tests pass on this version |
+| Claude Code | 2.1.337 or later |
 | Terminal layout | Fullscreen: run `/tui fullscreen` |
 | Terminal width | At least 110 columns |
 | Icons | A [Nerd Font](https://www.nerdfonts.com) for file icons. Without one the pane uses plain Unicode symbols |
 
-- On older versions the list of session edits may not work. Its tests fail on Claude Code 2.1.287, and the tests for the tree pass.
+- On older versions the tree works, and the list of session edits may not.
 - The mod's tests run on macOS, Linux and Windows.
 - The Claude desktop app shows the pane beside the chat and does not need the fullscreen step.
 
