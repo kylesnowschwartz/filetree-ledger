@@ -387,8 +387,10 @@ export const register: Register = (on, options) => {
     return next(context.length ? { ...e, context } : e)
   })
 
-  on('prompt.attachment', async ($, e, next) => {
-    void scanner.settleBackground(ioFor($), e.text)
+  // A task notification is a delivery row; an organization's security mod skips user mods on prompt.attachment.
+  on('session.append', { door: 'delivery' }, async ($, e, next) => {
+    const text = e.message.content.map(block => (block.type === 'text' ? block.text : '')).join('')
+    void scanner.settleBackground(ioFor($), text)
     return next(e)
   })
 
