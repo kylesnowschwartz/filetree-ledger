@@ -8,7 +8,6 @@ export type Settings = Readonly<{
   followClaude: boolean
   showReads: boolean
   showWrites: boolean
-  showHints: boolean
   // False when the pane stays closed at session start until /filetree opens it.
   opensAtStart: boolean
 }>
@@ -20,7 +19,6 @@ export function readSettings(options: PluginOptions | undefined): Settings {
     followClaude: options?.follow !== 'off',
     showReads: activity.includes('reads'),
     showWrites: activity.includes('writes'),
-    showHints: options?.hints !== 'off',
     opensAtStart: options?.start !== 'off',
   })
 }

@@ -388,21 +388,18 @@ test('in the desktop app /filetree opens the pane without the terminal layout ch
   expect(opens.at(-1)).toMatchObject({ id: 'filetree', focus: true })
 })
 
-for (const hints of ['on', 'off'] as const) {
-  test(`hints ${hints}: outside a repo the git init line ${hints === 'on' ? 'shows' : 'is hidden and the tree takes its row'}`, { timeoutMs: 20_000, options: { hints } }, async ($, on) => {
-    const root = '/home/k/big'
-    const names = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
-    const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
-    await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
-    await clock.settle()
-    const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } } })
-    await clock.settle()
-    const drawn = (await ui.drawn()) as any
-    expect(JSON.stringify(drawn).includes('git init')).toBe(hints === 'on')
-    expect(drawn.children.find((c: any) => c.type === 'Client').props.props.rows.length).toBe(hints === 'on' ? 18 : 19)
-    await ui.unmount()
-  })
-}
+test('outside a repo the tree takes every row below the header', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/big'
+  const names = Array.from({ length: 60 }, (_, i) => [`f${String(i).padStart(2, '0')}.txt`, 'file'] as [string, 'file'])
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: names }, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } } })
+  await clock.settle()
+  const drawn = (await ui.drawn()) as any
+  expect(drawn.children.find((c: any) => c.type === 'Client').props.props.rows.length).toBe(19)
+  await ui.unmount()
+})
 
 test('after a touch the pane shows the touched files, their folders and rows with a git letter; a click shows a folder in full, the next click closes it', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/code'
@@ -488,10 +485,9 @@ test('a narrow pane: rows that share a folder below the root start at the left e
   await clock.settle()
   const rows = await rowsOf(ui)
   expect(JSON.stringify(await ui.drawn())).toContain('"app/packages/tui/src/"')
-  // The folder line takes one of the 14 rows the tree has.
-  expect(rows.length).toBe(13)
+  // The folder line takes one of the 15 rows the tree has.
+  expect(rows.length).toBe(14)
   expect(rows.every(r => r.id.startsWith(`${src}/`) && r.left[0]?.text === '')).toBe(true)
-  expect(JSON.stringify(await ui.drawn())).toContain('"wrap":"truncate-end"')
   await ui.unmount()
   const desktop = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props })
   await clock.settle()

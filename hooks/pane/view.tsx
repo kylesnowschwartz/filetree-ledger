@@ -23,7 +23,6 @@ export type PaneInput = {
   nativeScroll: boolean
   followClaude: boolean
   follow: boolean
-  showHints: boolean
   pointer: boolean
   shortPath: (path: string) => string
   // The surface modules are named in the hooks module, so it draws them.
@@ -41,7 +40,7 @@ function faint(hex: string): string {
 
 export function renderPane(el: Elements['terminal'] | Elements['desktop'], input: PaneInput, live: Activity[]) {
   const { Box, Text } = el
-  const { t, theme, unicode, nativeScroll, followClaude, showHints, pointer, shortPath, button } = input
+  const { t, theme, unicode, nativeScroll, followClaude, pointer, shortPath, button } = input
   // What the hovered header button does, left of the buttons, when it fits beside a title that
   // long; the buttons are Clients only so that they can say when the pointer is over them.
   const hint = (buttons: { id: string; hint: string }[], title: number) => {
@@ -57,7 +56,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   // The repo the branch row is about: the one that holds the root, or the latest one below it.
   const repo = t.top ? t.root : (t.repos[t.repos.length - 1] ?? '')
   const outside = outsideRows(ctx, shortPath)
-  const fixed = 1 + (repo ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0) + outside.length
+  const fixed = 1 + (repo && t.branch ? 1 : 0) + (t.selected || latest ? 1 : 0) + outside.length
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
@@ -162,7 +161,6 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
         </Box>
       </Box>
       {branchRow()}
-      {!repo && showHints && <Text color={theme.muted} wrap="truncate-end">{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
       {edge.folder !== t.root && (
         <Text color={theme.muted} wrap="truncate-start">
           {`${relative(t.root, edge.folder)}/`}

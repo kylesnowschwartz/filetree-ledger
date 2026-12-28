@@ -56,16 +56,6 @@
         "on",
         "off"
       ]
-    },
-    "hints": {
-      "type": "string",
-      "title": "Hints",
-      "description": "on: outside a git repo, a line under the header says git status starts after git init. off: the line is hidden and the tree gets the row.",
-      "default": "on",
-      "options": [
-        "on",
-        "off"
-      ]
     }
   },
   "license": "MIT"

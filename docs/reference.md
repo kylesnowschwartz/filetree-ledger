@@ -79,7 +79,6 @@ All settings are in `/config` under filetree.
 | Claude activity | `reads and writes`, `writes`, `reads`, `none` | Sets which activity colors rows. Git status, line counts and the bottom line always show |
 | Follow Claude | `on`, `off` | `on` scrolls the tree to what Claude reads, writes or commits. `off` keeps the view where you put it |
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
-| Hints | `on`, `off` | `on` shows a line under the header, while the tree reads no git repo, that says git status starts after `git init` |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when the machine has a Nerd Font. On Windows and in the desktop app it uses plain Unicode. `nerd` or `plain` forces one |
 
 ## Keys and mouse

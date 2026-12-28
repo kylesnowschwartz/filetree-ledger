@@ -378,7 +378,6 @@ export const register: Register = (on, options) => {
       nativeScroll: viewport.nativeScroll,
       followClaude: settings.followClaude,
       follow: rootChoice.followsCwd,
-      showHints: settings.showHints,
       pointer: host.pointer,
       shortPath,
       button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,

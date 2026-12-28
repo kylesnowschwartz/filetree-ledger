@@ -33,7 +33,7 @@ test('a root in no repo reads no git until a tool touches a file in a repo below
   const ran: Ran = []
   const { clock, ui } = await started($, on, ran)
   expect(statusRuns(ran)).toEqual([])
-  expect(await texts(ui)).toContain('no git repo')
+  expect(await texts(ui)).not.toContain('"main"')
   await $.tool.call({ tool: 'Read', file_path: `${ROOT}/plain/notes.txt` } as any)
   await clock.settle()
   expect(statusRuns(ran)).toEqual([])
@@ -42,7 +42,6 @@ test('a root in no repo reads no git until a tool touches a file in a repo below
   await clock.settle()
   expect(statusRuns(ran)).toEqual([PROJ])
   const shown = await texts(ui)
-  expect(shown).not.toContain('no git repo')
   expect(shown).toContain('"main"')
   expect(shown).toContain('" proj"')
   expect(shown).not.toContain('origin/main')
