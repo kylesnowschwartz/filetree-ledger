@@ -40,7 +40,20 @@ export function createLister() {
     }
   }
 
-  async function loadDirs(io: Io, dirs: string[]): Promise<Map<string, FileNode[]>> {
+  // The latest call that lists each folder, while it runs.
+  const listing = new Map<string, Promise<unknown>>()
+
+  function loadDirs(io: Io, dirs: string[]): Promise<Map<string, FileNode[]>> {
+    const run = listDirs(io, dirs)
+    const done = run.catch(() => undefined)
+    for (const dir of dirs) listing.set(dir, done)
+    void done.then(() => {
+      for (const dir of dirs) if (listing.get(dir) === done) listing.delete(dir)
+    })
+    return run
+  }
+
+  async function listDirs(io: Io, dirs: string[]): Promise<Map<string, FileNode[]>> {
     const root = (await io.tree.get()).root
     const seq = ++listSeq
     for (const dir of dirs) listLatest.set(dir, seq)
@@ -74,6 +87,8 @@ export function createLister() {
       if (need.size === 0) return
       for (const dir of need) tried.add(dir)
       await loadDirs(io, [...need])
+      // A newer call that lists one of these folders stores it in place of this call's listing.
+      await Promise.all([...need].map(dir => listing.get(dir)))
     }
   }
 
