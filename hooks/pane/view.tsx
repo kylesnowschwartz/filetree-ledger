@@ -79,6 +79,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const rootCounts = repo ? countSegs(t.counts[repo], theme) : []
   const buttons = [
     { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !input.follow, hint: 'follow the cwd' },
+    { id: 'refresh', label: unicode ? '↻' : '\u{f0450}', dim: true, hint: 'reload tree and git' },
     { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
     { id: 'touched', label: unicode ? '⋯' : '\u{f0232}', dim: !t.touchedOnly, hint: t.touchedOnly ? 'show all rows' : 'show touched rows' },
     { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
