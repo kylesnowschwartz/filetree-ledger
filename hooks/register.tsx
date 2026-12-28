@@ -199,9 +199,7 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await watchRepo($)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'touched') await patch($, cur => ({ touchedOnly: !cur.touchedOnly, scroll: null }))
-  else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
-  else if (id === 'unselect') await patch($, () => ({ selected: '' }))
-}
+  else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))}
 
 function shortPath(path: string): string {
   return host.home && inside(host.home, path) ? `~${path.slice(host.home.length)}` : path

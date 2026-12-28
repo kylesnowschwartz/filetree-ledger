@@ -83,7 +83,6 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
     { id: 'touched', label: unicode ? '⋯' : '\u{f0232}', dim: !t.touchedOnly, hint: t.touchedOnly ? 'show all rows' : 'show touched rows' },
     { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
-    ...(t.selected ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{f0777}', dim: false, hint: 'clear selection' }] : []),
   ]
   const title = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
   // The title keeps its end in the columns the buttons leave.
