@@ -88,10 +88,11 @@ test('an older directory listing never overwrites a newer one', { timeoutMs: 20_
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.advance(2_100)
   w.delays = { [root]: [1_000] }
-  await ui.press({ key: 'refresh' })
+  await $.prompt.submit({ text: 'go', wait: false } as any)
   w.dirs[root] = [['new.txt', 'file']]
-  await ui.press({ key: 'refresh' })
+  await $.tool.call({ tool: 'Write', file_path: `${root}/new.txt` } as any)
   await clock.settle()
   expect(await texts(ui)).toContain('new.txt')
   await clock.advance(1_500)
@@ -109,8 +110,9 @@ test('a listing error keeps the cached rows and says so', { timeoutMs: 20_000 },
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await clock.advance(2_100)
   w.denied = [root]
-  await ui.press({ key: 'refresh' })
+  await $.prompt.submit({ text: 'go', wait: false } as any)
   await clock.settle()
   expect(await texts(ui)).toContain(`"id":"${root}/a.txt"`)
   expect(ran.some(a => a[0] === 'toast' && (a[1] ?? '').includes('could not list'))).toBe(true)

@@ -175,15 +175,9 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
 }
 
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
-  const t = await get($)
   if (id === 'cwd') {
     rootChoice.followsCwd = true
     await reset($, await cwdOf($))
-  } else if (id === 'refresh') {
-    await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
-    await detectRepo(ioFor($))
-    await refresher.refresh(ioFor($))
-    await watchRepo($)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'touched') await patch($, cur => ({ touchedOnly: !cur.touchedOnly, scroll: null }))
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
