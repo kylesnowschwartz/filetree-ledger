@@ -27,7 +27,7 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 | Header (whole repo) | Red | `D:N` deleted files |
 
 - A row shimmers when Claude reads, searches or writes it, then holds its color for 12 seconds.
-- After that the file keeps a dim shade of the color for 10 minutes. The tree keeps the 40 files touched last. A file that Claude wrote keeps orange when Claude reads it again.
+- After that the file keeps a dim shade of the color. It loses the shade when Claude touches another file 10 minutes or more later. The tree keeps the 40 files touched last. A file that Claude wrote keeps orange when Claude reads it again.
 - A folder takes one git letter for the files inside it: the first of `U`, `?`, `M`, `A`, `D`, `T`, `R`, `C` that any file inside has.
 - A closed folder shows its letter and its `+N -N`. An open folder shows neither, because its files show their own.
 - The header shows the branch, its upstream, and `↑N` and `↓N` for commits ahead and behind.
@@ -35,7 +35,7 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 
 ## Touched rows
 
-While a file is lit or keeps its dim shade, the tree shows touched rows only. With no such file, the tree shows every row.
+From the first file that Claude touches in a session, the tree shows touched rows only. Before that, it shows every row.
 
 | Row | Shown in the touched view |
 |---|---|

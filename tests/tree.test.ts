@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { FileNode, FileTree } from '../types'
-import { TRACE_LIMIT, TRACE_MS, unexpired, withTouched } from '../hooks/flash/trace'
+import { TRACE_LIMIT, TRACE_MS, withTouched } from '../hooks/flash/trace'
 import { emptyTree, replaceChildren, toNodes, visibleRows } from '../hooks/tree/model'
 
 const at = (id: string, kind: FileNode['kind'] = 'file'): FileNode => ({ id, parent: id.slice(0, id.lastIndexOf('/')), name: id.slice(id.lastIndexOf('/') + 1), kind, hidden: false, mtime: 0, size: 0, loaded: kind === 'dir' })
@@ -54,14 +54,14 @@ test('folders that hold one open folder each share a row in every view; the row 
   expect(drawn({ ...t, expanded: ['/r/a', '/r/a/b', '/r/a/b/c'] })).toEqual(['a/b/c', '  f', 'k'])
 })
 
-test('the trace: a touched file moves to the end, a read keeps a write tone, old files leave, and at most forty stay', async () => {
+test('the trace: a touched file moves to the end, a read keeps a write tone, a touch ten minutes later drops the older files, and at most forty stay', async () => {
   const trace = withTouched([], { '/r/a': 'orange', '/r/b': 'purple' }, 1_000)
   expect(trace).toEqual([{ id: '/r/a', tone: 'orange', at: 1_000 }, { id: '/r/b', tone: 'purple', at: 1_000 }])
   const later = withTouched(trace, { '/r/a': 'purple' }, 5_000)
   expect(later).toEqual([{ id: '/r/b', tone: 'purple', at: 1_000 }, { id: '/r/a', tone: 'orange', at: 5_000 }])
   expect(withTouched(later, { '/r/b': 'green' }, 6_000).at(-1)).toEqual({ id: '/r/b', tone: 'green', at: 6_000 })
-  expect(unexpired(later, 1_000 + TRACE_MS - 1).length).toBe(2)
-  expect(unexpired(later, 1_000 + TRACE_MS)).toEqual([{ id: '/r/a', tone: 'orange', at: 5_000 }])
+  expect(withTouched(later, {}, 1_000 + TRACE_MS * 9)).toEqual(later)
+  expect(withTouched(later, { '/r/c': 'purple' }, 1_000 + TRACE_MS - 1).map(e => e.id)).toEqual(['/r/b', '/r/a', '/r/c'])
   expect(withTouched(later, { '/r/c': 'purple' }, 1_000 + TRACE_MS).map(e => e.id)).toEqual(['/r/a', '/r/c'])
   const many = Object.fromEntries(Array.from({ length: TRACE_LIMIT + 5 }, (_, i) => [`/r/f${i}`, 'purple' as const]))
   const full = withTouched(later, many, 7_000)

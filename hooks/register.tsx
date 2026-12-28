@@ -222,7 +222,6 @@ export const register: Register = (on, options) => {
       }
       const t = await get($)
       if (t.flash) await patch($, () => ({ flash: null }))
-      await flasher.expireTrace(ioFor($))
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
       if (!t.root || t.nodes.length === 0 || (rootChoice.followsCwd && t.root !== cwd)) await reset($, cwd)

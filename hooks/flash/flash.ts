@@ -4,7 +4,7 @@ import type { FileTree, Tone, Touch } from '../../types'
 import type { Io } from '../io'
 import { ancestorsOf } from '../paths/posix'
 import { BRANCH_ROW } from '../tree/model'
-import { TRACE_MS, unexpired, withTouched } from './trace'
+import { withTouched } from './trace'
 
 // A flashed row shimmers for SHIMMER_MS, then holds its tone steady; the whole flash clears
 // HOLD_MS after the latest flash's shimmer ends.
@@ -22,7 +22,7 @@ function keptOpen(cur: FileTree, lit: string[], trace: Touch[]): Set<string> {
 // keepTop says how the scroll position follows when the flash opens folders; keepWindow says
 // where the scroll position goes when the flash clears. While followsClaude is true, a flash that
 // opens a folder closes the other open folders it does not keep. Each flashed file joins the
-// trace in the flash's own state update, and a timer drops a file from the trace TRACE_MS later.
+// trace in the flash's own state update.
 export function createFlasher(
   keepTop: (cur: FileTree, expanded: string[]) => Partial<FileTree>,
   keepWindow: (cur: FileTree) => Partial<FileTree>,
@@ -33,26 +33,9 @@ export function createFlasher(
   // The flash that last made each row shimmer.
   const flashedBy = new Map<string, number>()
   let generation = 0
-  let expiry: Timer | null = null
-
-  // Drops the files whose time in the trace is over, then waits for the next oldest one. The rows
-  // change when a file leaves, so the scroll position goes back to the focused row.
-  async function expireTrace(io: Pick<Io, 'clock' | 'tree'>): Promise<void> {
-    expiry?.cancel()
-    expiry = null
-    const now = await io.clock.now()
-    await io.tree.patch(cur => {
-      const trace = unexpired(cur.trace, now)
-      return trace.length === cur.trace.length ? {} : { trace, scroll: null }
-    })
-    const oldest = (await io.tree.get()).trace[0]
-    if (oldest && !expiry) expiry = io.clock.after(Math.max(1000, oldest.at + TRACE_MS - now), () => void expireTrace(io))
-  }
 
   function stop(): void {
     generation += 1
-    expiry?.cancel()
-    expiry = null
     hold?.cancel()
     hold = null
     for (const t of shimmers) t.cancel()
@@ -108,7 +91,6 @@ export function createFlasher(
       }
     })
     if (generation !== mine) return
-    if (!expiry) void expireTrace(io)
     const shimmer = io.clock.after(SHIMMER_MS, () => {
       shimmers.delete(shimmer)
       void io.tree.patch(cur => {
@@ -127,5 +109,5 @@ export function createFlasher(
     })
   }
 
-  return { flash, stop, expireTrace }
+  return { flash, stop }
 }

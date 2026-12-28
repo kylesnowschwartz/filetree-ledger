@@ -454,12 +454,17 @@ test('after a touch the pane shows the touched files, their folders and rows wit
   await clock.settle()
   expect((await lines()).length).toBe(7 + 5 + 2 + 5 + 9)
   expect(await texts(ui)).toContain('"text":"tiers.ts","color":"#d29267"')
-  // Ten minutes after the last touch the trace is empty, and every row shows again.
+  // The touched files keep their rows and colors until a later touch, however long that takes;
+  // a touch ten minutes after them takes their place.
   await ui.press({ key: 'touched' })
-  await clock.advance(600_000)
+  await clock.advance(3_600_000)
   await clock.settle()
-  expect((await lines()).length).toBe(7 + 5 + 2 + 5 + 9)
-  expect(await texts(ui)).not.toContain('"text":"tiers.ts","color":"#d29267"')
+  expect(await texts(ui)).toContain('"text":"tiers.ts","color":"#d29267"')
+  await $.tool.call({ tool: 'Read', file_path: `${root}/f0.md` } as any)
+  await clock.advance(16_000)
+  await clock.settle()
+  expect(await lines()).toEqual(['▾ ■ app/packages ⋯', '  ▾ ■ tui', '    ▸ ■ scripts', '    ▾ ■ src ⋯', '      · f0.toml', '      · f1.toml', '      · f2.toml', '  ▸ ■ web', '  · f0.md'])
+  expect(await texts(ui)).not.toContain('"text":"tiers.ts"')
   await ui.unmount()
 })
 
