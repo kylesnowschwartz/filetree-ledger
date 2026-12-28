@@ -1,7 +1,7 @@
 import type { FileCounts, FileTree, GitLetter, Theme } from '../../types'
 import { TONES } from '../flash/tones'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
-import { dirname, underAny } from '../paths/posix'
+import { dirname, inside, underAny } from '../paths/posix'
 import type { RowSpec, Seg } from '../rows'
 import { age, BRANCH_ROW, formatSize, type Row, stamp } from '../tree/model'
 
@@ -19,6 +19,8 @@ export type RowContext = {
   width: number
   now: number
   showAge: boolean
+  // The depth of the rows that draw with no indent.
+  leftDepth: number
   bright: Set<string>
   dimmed: Set<string>
   steady: Set<string>
@@ -30,6 +32,7 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' |
   return {
     t,
     ...o,
+    leftDepth: 0,
     bright: new Set(t.flash?.bright),
     dimmed: new Set(t.flash?.dimmed),
     steady: new Set(t.flash?.steady),
@@ -59,7 +62,7 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
 }
 
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
-  const { t, theme, edited, unicode, width, now, showAge, bright, dimmed, steady, ignored, untracked } = ctx
+  const { t, theme, edited, unicode, width, now, showAge, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
@@ -85,7 +88,8 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const badge = letter ? ` ${letter}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
   const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
-  const cols = Math.max(4, width - r.depth * 2 - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - session.length)
+  const indent = Math.max(0, r.depth - leftDepth) * 2
+  const cols = Math.max(4, width - indent - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - session.length)
   const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
   const isRepo = n.kind === 'dir' && n.id === t.top
@@ -94,7 +98,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   // A lit row whose shimmer has ended holds one colour of its tone.
   const held = lit && steady.has(n.id) ? (isDim ? TONES[tone].dim[1] : TONES[tone].solid) : undefined
   const left: Seg[] = [
-    { text: '  '.repeat(r.depth) },
+    { text: ' '.repeat(indent) },
     { text: caret, color: theme.muted },
     held ? { text: glyph + ' ', color: held } : lit ? { text: glyph + ' ', shimmer: tone, dim: isDim, whole: true } : { text: glyph + ' ', color: iconColor },
     held
@@ -110,6 +114,19 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   if (loc && loc.removed > 0) right.push({ text: ` -${loc.removed}`, color: DEL_COLOR })
   if (badge) right.push({ text: badge, color: colorOf(letter) ?? theme.muted, bold: true })
   return { id: n.id, left: clean(left), right: clean(right) }
+}
+
+// Where the drawn rows start at the left: the folder that holds every one of them, and the depth
+// of the rows that draw with no indent. The folder is the root when the rows share nothing deeper.
+// When no drawn row sits directly inside the folder, the rows keep one level of indent.
+export function leftEdge(drawn: Row[], root: string): { folder: string; leftDepth: number } {
+  const first = drawn[0]
+  if (!first) return { folder: root, leftDepth: 0 }
+  let folder = first.node.parent
+  while (folder !== root && inside(root, folder) && !drawn.every(r => inside(folder, r.node.parent))) folder = dirname(folder)
+  if (folder === root || !inside(root, folder)) return { folder: root, leftDepth: 0 }
+  const shallowest = Math.min(...drawn.map(r => r.depth))
+  return { folder, leftDepth: drawn.some(r => r.node.parent === folder) ? shallowest : shallowest - 1 }
 }
 
 // The rows the pane draws: a note for an empty tree, the pinned rows and a gap row, then the window;

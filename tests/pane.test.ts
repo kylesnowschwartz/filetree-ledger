@@ -409,6 +409,37 @@ for (const hints of ['on', 'off'] as const) {
   })
 }
 
+test('a narrow pane: rows that share a folder below the root start at the left edge under a line that names the folder; the desktop app indents from the root', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/code'
+  const src = `${root}/app/packages/tui/src`
+  const files = Array.from({ length: 30 }, (_, i) => [`f${String(i).padStart(2, '0')}.ts`, 'file'] as [string, 'file'])
+  const dirs = { [root]: [['app', 'dir']], [`${root}/app`]: [['packages', 'dir']], [`${root}/app/packages`]: [['tui', 'dir']], [`${root}/app/packages/tui`]: [['src', 'dir']], [src]: files } as World['dirs']
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const props = { ...paneProps(26), scroll: { offset: 0, bodyRows: 16 } }
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props })
+  await clock.settle()
+  const rowsOf = async (pane: any) => ((await pane.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; left: { text: string }[] }[]
+  expect(JSON.stringify(await ui.drawn())).not.toContain('packages/tui/src/')
+  expect((await rowsOf(ui)).length).toBe(1)
+  await $.tool.call({ tool: 'Read', file_path: `${src}/f20.ts` } as any)
+  await clock.advance(16_000)
+  await clock.settle()
+  const rows = await rowsOf(ui)
+  expect(JSON.stringify(await ui.drawn())).toContain('"app/packages/tui/src/"')
+  // The folder line takes one of the 13 rows the tree has.
+  expect(rows.length).toBe(12)
+  expect(rows.every(r => r.id.startsWith(`${src}/`) && r.left[0]?.text === '')).toBe(true)
+  expect(JSON.stringify(await ui.drawn())).toContain('"wrap":"truncate-end"')
+  await ui.unmount()
+  const desktop = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props })
+  await clock.settle()
+  expect(JSON.stringify(await desktop.drawn())).not.toContain('"app/packages/tui/src/"')
+  expect((await rowsOf(desktop)).find(r => r.id === `${src}/f20.ts`)?.left[0]?.text).toBe(' '.repeat(8))
+  await desktop.unmount()
+})
+
 test('the branch row says clean when the repo has no changed files and no changed lines, and shows the totals otherwise', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/repo'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['src', 'dir']], [`${root}/src`]: [['a.ts', 'file']] }, status: '## main\0', numstat: '' }

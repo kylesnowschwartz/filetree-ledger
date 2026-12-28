@@ -31,6 +31,7 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 - A folder takes one git letter for the files inside it: the first of `U`, `?`, `M`, `A`, `D`, `T`, `R`, `C` that any file inside has.
 - A closed folder shows its letter and its `+N -N`. An open folder shows neither, because its files show their own.
 - The header shows the branch, its upstream, and `↑N` and `↓N` for commits ahead and behind.
+- In a terminal, when every row on screen is inside one folder, the rows start at the left edge and a grey line above them names that folder.
 
 ## Right column
 

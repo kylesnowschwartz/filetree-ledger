@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { FileNode } from '../types'
 import { TONES } from '../hooks/flash/tones'
 import { GIT_COLOR } from '../hooks/glyphs/icons'
-import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
+import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, leftEdge, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
 import { parseGit } from '../hooks/repo/parse'
 import { DEFAULT_THEME } from '../hooks/theme/theme'
 import { BRANCH_ROW, emptyTree, type Row } from '../hooks/tree/model'
@@ -143,6 +143,30 @@ test('line changes column: an unchanged row shows no date or size, a changed one
   expect(text(rowSpec(row(node('/r/src', 'dir')), ctx).right)).toBe(' +10 -1  ')
   const dated = context({ column: 'time', newLines: { '/r/src/new.ts': 7 } })
   expect(text(rowSpec(row(node('/r/src/new.ts', 'file', { mtime: 1_700_000_000_000 })), dated).right)).toMatch(/^ \d{4}-\d{2}-\d{2} \d{2}:\d{2} {2}$/)
+})
+
+test('the left edge: the folder that holds every drawn row, and the depth that draws with no indent', async () => {
+  const file = (id: string, depth: number) => row(node(id), depth)
+  expect(leftEdge([], '/r')).toEqual({ folder: '/r', leftDepth: 0 })
+  expect(leftEdge([file('/r/a/b/c.ts', 2), file('/r/x.ts', 0)], '/r')).toEqual({ folder: '/r', leftDepth: 0 })
+  expect(leftEdge([file('/r/a/b/c.ts', 2), file('/r/a/b/d.ts', 2)], '/r')).toEqual({ folder: '/r/a/b', leftDepth: 2 })
+  // An open folder and the rows below it: the folder itself starts at the edge, under its parent's name.
+  expect(leftEdge([row(node('/r/a/b', 'dir'), 1, true), file('/r/a/b/c.ts', 2)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
+  // Rows in two folders with none directly inside the shared one keep one level of indent.
+  expect(leftEdge([file('/r/a/b/c.ts', 2), file('/r/a/d/e.ts', 2)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
+  expect(leftEdge([file('/r/a/b/c/d.ts', 3), row(node('/r/a/e', 'dir'), 1), file('/r/a/f.ts', 1)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
+})
+
+test('a row indents two columns per level below the left edge, and its name takes the columns the indent frees', async () => {
+  const deep = row(node(`/r/a/b/c/d/${'n'.repeat(40)}.ts`), 4)
+  const atRoot = rowSpec(deep, context({}, { width: 26 }))
+  expect(atRoot.left[0]?.text).toBe(' '.repeat(8))
+  expect(atRoot.left[3]?.text).toBe(`${'n'.repeat(9)}…`)
+  const atEdge = rowSpec(deep, { ...context({}, { width: 26 }), leftDepth: 4 })
+  expect(atEdge.left[0]?.text).toBe('')
+  expect(atEdge.left[3]?.text).toBe(`${'n'.repeat(17)}…`)
+  expect(rowSpec(deep, { ...context({}, { width: 26 }), leftDepth: 3 }).left[0]?.text).toBe('  ')
+  expect(rowSpec(row(node('/r/a', 'dir')), { ...context(), leftDepth: 3 }).left[0]?.text).toBe('')
 })
 
 test('the row model: a note for an empty tree, pinned rows above a gap row, and a budget note when every row is drawn', async () => {

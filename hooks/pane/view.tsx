@@ -6,8 +6,8 @@ import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
 import { inside, relative } from '../paths/posix'
 import type { RowsProps } from '../rows'
-import { BRANCH_ROW, nextColumn, visibleRows } from '../tree/model'
-import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, rowContext, rowModel } from './row-model'
+import { BRANCH_ROW, nextColumn, type Row, visibleRows } from '../tree/model'
+import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, leftEdge, rowContext, rowModel } from './row-model'
 import { placeRows, roomFor, scrollBar, type View } from './viewport'
 
 // The column button's icon for the mode the right column is in: Octicons diff, Material Design
@@ -100,7 +100,18 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
   const following = followClaude && t.flash !== null
-  const { from, max, pinned, shown } = placeRows(rows, { room, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
+  const place = (rowsFree: number) => placeRows(rows, { room: rowsFree, focus, isLit, following, pinning: !nativeScroll && following, scroll: t.scroll })
+  // Where the engine scrolls the body every row is drawn, so the rows start at the root. Elsewhere
+  // rows that share a folder below the root start at the left edge, under a line that names the
+  // folder; the line takes one of the tree's rows.
+  const edgeOf = (p: { pinned: Row[]; shown: Row[] }) => (nativeScroll ? { folder: t.root, leftDepth: 0 } : leftEdge([...p.pinned, ...p.shown], t.root))
+  let placed = place(room)
+  let edge = edgeOf(placed)
+  if (edge.folder !== t.root) {
+    placed = place(room - 1)
+    edge = edgeOf(placed)
+  }
+  const { from, max, pinned, shown } = placed
   input.onPlaced({ from, max })
   if (t.column === 'size') input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir').map(r => r.node.id))
   const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
@@ -117,7 +128,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   ]
   const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
 
-  const specs = rowModel(ctx, rows.length, pinned, shown, nativeScroll)
+  const specs = rowModel({ ...ctx, leftDepth: edge.leftDepth }, rows.length, pinned, shown, nativeScroll)
   const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined
 
   const branchRow = () => {
@@ -186,7 +197,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
         </Box>
       </Box>
       {branchRow()}
-      {!t.top && showHints && <Text color={theme.muted}>{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
+      {!t.top && showHints && <Text color={theme.muted} wrap="truncate-end">{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
       <Box flexDirection="row">
         <Box flexGrow={1}>
           <Input
@@ -202,6 +213,11 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
         </Box>
         {t.query ? <Button key="clear" plain dimColor label={unicode ? '×' : '\u{f0156}'} onPress={() => input.onSearch('')} /> : null}
       </Box>
+      {edge.folder !== t.root && (
+        <Text color={theme.muted} wrap="truncate-start">
+          {`${relative(t.root, edge.folder)}/`}
+        </Text>
+      )}
       {input.rows({ rows: specs, active: t.cursor, activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer, ...(bar ? { bar } : {}) })}
       <Box flexGrow={1} />
       {(t.selected || latest) && (
