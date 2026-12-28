@@ -15,7 +15,6 @@ This repository is a maintained copy of [claude-code-filetree](https://github.co
 | Terminal width | At least 110 columns |
 | Icons | A [Nerd Font](https://www.nerdfonts.com) for file icons. Without one the pane uses plain Unicode symbols |
 
-- The mod's tests run on macOS, Linux and Windows.
 - The Claude desktop app shows the pane beside the chat and does not need the fullscreen step.
 
 ## Install
