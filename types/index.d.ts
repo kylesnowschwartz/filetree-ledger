@@ -56,7 +56,6 @@ export type FileTree = {
   expanded: string[]
   cursor: string
   selected: string
-  query: string
   showHidden: boolean
   git: Record<string, GitLetter>
   // The one letter a folder shows: the most pressing status among it and everything below it.

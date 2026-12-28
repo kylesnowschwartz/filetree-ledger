@@ -28,8 +28,6 @@ export type PaneInput = {
   // The surface modules are named in the hooks module, so it draws them.
   button: (b: ButtonProps) => RenderElement
   rows: (props: RowsProps) => RenderElement
-  onSearch: (query: string) => void
-  onJump: (query: string) => void
   onPlaced: (view: View) => void
 }
 
@@ -41,7 +39,7 @@ function faint(hex: string): string {
 }
 
 export function renderPane(el: Elements['terminal'] | Elements['desktop'], input: PaneInput, live: Activity[]) {
-  const { Box, Text, Button, Input } = el
+  const { Box, Text } = el
   const { t, theme, unicode, nativeScroll, followClaude, showHints, pointer, shortPath, button } = input
   // What the hovered header button does, left of the buttons, when it fits beside a title that
   // long; the buttons are Clients only so that they can say when the pointer is over them.
@@ -55,7 +53,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const ctx = rowContext(t, { theme, unicode, width: Math.max(24, input.bodyColumns) })
   const { bright, dimmed } = ctx
   const rows = visibleRows(t)
-  const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
+  const fixed = 1 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
@@ -155,21 +153,6 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
       </Box>
       {branchRow()}
       {!t.top && showHints && <Text color={theme.muted} wrap="truncate-end">{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
-      <Box flexDirection="row">
-        <Box flexGrow={1}>
-          <Input
-            key="q"
-            label="/ "
-            placeholder="search"
-            submitLabel="jump"
-            autoFocus
-            value={t.query}
-            onInput={(v: string) => input.onSearch(v)}
-            onSubmit={(v: string) => input.onJump(v)}
-          />
-        </Box>
-        {t.query ? <Button key="clear" plain dimColor label={unicode ? '×' : '\u{f0156}'} onPress={() => input.onSearch('')} /> : null}
-      </Box>
       {edge.folder !== t.root && (
         <Text color={theme.muted} wrap="truncate-start">
           {`${relative(t.root, edge.folder)}/`}

@@ -163,7 +163,7 @@ const Rows: ClientModule<RowsProps, Local> = (props, surface) => {
     if (size + cost > TREE_BUDGET || drawn.length >= MAX_ROWS) {
       visible = i
       const left = props.rows.slice(i).reduce((n, r) => n + (r.id ? 1 : (r.standsFor ?? 0)), 0)
-      drawn.push(<Text dimColor>{`  … ${left} more rows, collapse folders or use search`}</Text>)
+      drawn.push(<Text dimColor>{`  … ${left} more rows, collapse folders`}</Text>)
       break
     }
     size += cost

@@ -11,7 +11,6 @@ import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
 import { pruneArgs } from '../paths/prune'
-import type { createSearcher } from '../search/search'
 import type { Host } from '../host/host'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
@@ -20,6 +19,8 @@ import { failAll, outcomes, type Pending, proven } from './outcomes'
 const NO_REPO_DEPTH = 4
 const FIND_LIMIT = 200
 const READ_REVEAL_LIMIT = 12
+// The most files of one Grep or Glob result that the tree reveals and flashes.
+export const MATCH_REVEAL_LIMIT = 60
 
 export type Since = { ms: number; mark: string; os: 'linux' | 'darwin' | 'win32' }
 export type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean }
@@ -31,7 +32,6 @@ export type ScanDeps = {
   flasher: ReturnType<typeof createFlasher>
   activityLog: ReturnType<typeof createActivityLog>
   host: Host
-  searcher: ReturnType<typeof createSearcher>
   shows: () => { reads: boolean; writes: boolean }
   follows: () => boolean
 }
@@ -166,7 +166,6 @@ export function createScanner(deps: ScanDeps) {
     else if (!t.top && (await io.fs.exists(join(t.root, '.git')))) await detectRepo(io)
     const probed = await io.tree.get()
     if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(io)
-    if (writes) deps.searcher.forget()
     const fresh = await io.tree.get()
     const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads }
     const tones: Record<string, Tone> = {}
@@ -210,7 +209,6 @@ export function createScanner(deps: ScanDeps) {
     const within = paths.map(posix).filter(p => inside(t.root, p))
     if (within.length === 0) return
     if (tone !== 'purple') {
-      deps.searcher.forget()
       await lister.revealPaths(io, within.map(dirname))
       await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
       await refresher.refresh(io)

@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { paneProps, type Ran, shimmer, texts, type World, world } from './world'
 
-test('macOS app: every header button and the search box work on the desktop surface', { timeoutMs: 20_000 }, async ($, on) => {
+test('macOS app: every header button works on the desktop surface', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/Users/k/proj'
   const clock = world(on, {
@@ -19,11 +19,9 @@ test('macOS app: every header button and the search box work on the desktop surf
   await clock.settle()
   expect(await texts(ui)).not.toContain('.env')
   await ui.press({ key: 'hidden' })
-  await ui.input({ key: 'q', text: 'a.ts' })
+  await ui.post({ press: `${root}/src` }, { in: 'rows' })
   await clock.settle()
-  const jumped = await texts(ui)
-  expect(jumped).toContain('a.ts')
-  expect(jumped).toContain('"value":""')
+  expect(await texts(ui)).toContain(`"id":"${root}/src/a.ts"`)
   await ui.press({ key: 'collapse' })
   await clock.settle()
   expect(await texts(ui)).not.toContain(`"id":"${root}/src/a.ts"`)
@@ -160,7 +158,7 @@ test('desktop: the note under a cut tree counts every tree row it leaves out, wh
   const rowsDrawn = drawn.children.filter((c: any) => c.type === 'Box').length
   expect(rowsDrawn).toBeGreaterThan(0)
   expect(rowsDrawn).toBeLessThan(600)
-  expect(drawn.children.at(-1).children).toEqual([`  … ${600 - rowsDrawn} more rows, collapse folders or use search`])
+  expect(drawn.children.at(-1).children).toEqual([`  … ${600 - rowsDrawn} more rows, collapse folders`])
   await ui.unmount()
 })
 
@@ -255,7 +253,7 @@ test('follow off: reads, writes and folders Claude opens above the view never mo
   await ui.unmount()
 })
 
-test('copies paths, clears search, Home and End, and a commit made outside Claude refreshes git status', { timeoutMs: 20_000 }, async ($, on) => {
+test('copies paths, Home and End, and a commit made outside Claude refreshes git status', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file'], ['b.txt', 'file'], ['c.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']] }, status: '## main\0', numstat: '', mtimes: {} }
@@ -273,12 +271,6 @@ test('copies paths, clears search, Home and End, and a commit made outside Claud
   await ui.post({ copy: `${root}/b.txt`, shift: true }, { in: 'rows' })
   await clock.settle()
   expect(copied).toEqual(['b.txt', `${root}/b.txt`])
-  await ui.input({ key: 'q', text: 'b', kind: 'change' })
-  await clock.settle()
-  expect(await ui.find({ key: 'clear' })).toBeDefined()
-  await ui.press({ key: 'clear' })
-  await clock.settle()
-  expect(await ui.find({ key: 'clear' })).toBeUndefined()
   await ui.post({ key: 'end' }, { in: 'rows' })
   await clock.settle()
   const rowsOf = async () => ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props
@@ -404,7 +396,7 @@ for (const hints of ['on', 'off'] as const) {
     await clock.settle()
     const drawn = (await ui.drawn()) as any
     expect(JSON.stringify(drawn).includes('git init')).toBe(hints === 'on')
-    expect(drawn.children.find((c: any) => c.type === 'Client').props.props.rows.length).toBe(hints === 'on' ? 17 : 18)
+    expect(drawn.children.find((c: any) => c.type === 'Client').props.props.rows.length).toBe(hints === 'on' ? 18 : 19)
     await ui.unmount()
   })
 }
@@ -428,8 +420,8 @@ test('a narrow pane: rows that share a folder below the root start at the left e
   await clock.settle()
   const rows = await rowsOf(ui)
   expect(JSON.stringify(await ui.drawn())).toContain('"app/packages/tui/src/"')
-  // The folder line takes one of the 13 rows the tree has.
-  expect(rows.length).toBe(12)
+  // The folder line takes one of the 14 rows the tree has.
+  expect(rows.length).toBe(13)
   expect(rows.every(r => r.id.startsWith(`${src}/`) && r.left[0]?.text === '')).toBe(true)
   expect(JSON.stringify(await ui.drawn())).toContain('"wrap":"truncate-end"')
   await ui.unmount()

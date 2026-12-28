@@ -5,8 +5,7 @@ import type { Activity, FileTree, Theme } from '../types'
 import { FONT_SCRIPT } from './glyphs/font'
 import { createFlasher } from './flash/flash'
 import { createActivityLog, storedActivities } from './activity/log'
-import { createScanner } from './scan/scan'
-import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
+import { createScanner, MATCH_REVEAL_LIMIT } from './scan/scan'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createHost } from './host/host'
 import { readSettings, type Settings } from './settings/settings'
@@ -40,8 +39,7 @@ const flasher = createFlasher(
   () => settings.followClaude,
 )
 const activityLog = createActivityLog()
-const searcher = createSearcher({ lister, host })
-const syncer = createSyncer({ lister, refresher, searcher })
+const syncer = createSyncer({ lister, refresher })
 const gitWatch = createGitWatch({ syncer })
 const themeWatcher = createThemeWatcher()
 const paneInput = createPaneInput({ lister, viewport, pane: PANE })
@@ -50,7 +48,6 @@ const scanner = createScanner({
   refresher,
   flasher,
   host,
-  searcher,
   shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),
   activityLog,
   follows: () => rootChoice.followsCwd,
@@ -119,7 +116,6 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   const prev = await get($)
   flasher.stop()
   rootChoice.last = root
-  searcher.forget()
   await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
@@ -203,12 +199,10 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     rootChoice.followsCwd = true
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
-    searcher.forget()
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))
     await watchRepo($)
-    if (t.query.trim()) await searcher.search(ioFor($), t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
@@ -281,7 +275,7 @@ export const register: Register = (on, options) => {
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
-    void scanner.touched(ioFor($), names.slice(0, SEARCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), host.home)), 'purple', true)
+    void scanner.touched(ioFor($), names.slice(0, MATCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), host.home)), 'purple', true)
     return result
   })
 
@@ -397,8 +391,6 @@ export const register: Register = (on, options) => {
       shortPath,
       button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,
       rows: props => <Client key="rows" module="./rows.tsx" props={props} />,
-      onSearch: v => void searcher.search(ioFor($), v),
-      onJump: v => void searcher.jump(ioFor($), v),
       onPlaced: placed => {
         viewport.view = placed
       },

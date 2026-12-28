@@ -167,6 +167,6 @@ test('the row model: a note for an empty tree, pinned rows above a gap row, and 
   const many = Array.from({ length: 2_000 }, (_, i) => row(node(`/r/${'f'.repeat(30)}${i}`)))
   const drawn = rowModel(ctx, many.length, [], many, true)
   expect(drawn.length).toBeLessThan(many.length)
-  expect(text(drawn[drawn.length - 1]?.left ?? [])).toMatch(/^ {2}… \d+ more rows, collapse folders or use search$/)
+  expect(text(drawn[drawn.length - 1]?.left ?? [])).toMatch(/^ {2}… \d+ more rows, collapse folders$/)
   expect(rowModel(ctx, many.length, [], many, false)).toHaveLength(many.length)
 })

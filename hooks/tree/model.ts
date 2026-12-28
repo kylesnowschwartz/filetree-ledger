@@ -1,5 +1,5 @@
 import type { FileNode, FileTree } from '../../types'
-import { ancestorsOf, dirname, inside, join, relative } from '../paths/posix'
+import { dirname, inside, join } from '../paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
 export type Row = { node: FileNode; depth: number; open: boolean }
@@ -8,7 +8,7 @@ export type Row = { node: FileNode; depth: number; open: boolean }
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 7
+export const TREE_SHAPE = 8
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -20,7 +20,6 @@ export function emptyTree(root: string): FileTree {
     expanded: [],
     cursor: '',
     selected: '',
-    query: '',
     showHidden: true,
     git: {},
     folderStatus: {},
@@ -107,22 +106,11 @@ export function visibleRows(t: FileTree): Row[] {
     if (list) list.push(n)
     else kids.set(n.parent, [n])
   }
-  const q = t.query.trim().toLowerCase()
-  let keep: Set<string> | null = null
-  if (q) {
-    keep = new Set()
-    for (const n of t.nodes) {
-      if (!relative(t.root, n.id).toLowerCase().includes(q)) continue
-      keep.add(n.id)
-      for (const a of ancestorsOf(n.id, t.root)) keep.add(a)
-    }
-  }
   const open = new Set(t.expanded)
   const rows: Row[] = []
   const walk = (dir: string, depth: number) => {
     for (const n of kids.get(dir) ?? []) {
-      if (keep && !keep.has(n.id)) continue
-      const isOpen = n.kind === 'dir' && (keep ? kids.has(n.id) : open.has(n.id))
+      const isOpen = n.kind === 'dir' && open.has(n.id)
       rows.push({ node: n, depth, open: isOpen })
       if (isOpen) walk(n.id, depth + 1)
     }
