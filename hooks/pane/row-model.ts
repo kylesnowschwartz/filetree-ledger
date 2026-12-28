@@ -13,8 +13,6 @@ export const DEL_COLOR = '#e06c75'
 export type RowContext = {
   t: FileTree
   theme: Theme
-  // Line counts and turns of files this session changed, by path.
-  edited: Record<string, string>
   unicode: boolean
   width: number
   now: number
@@ -28,7 +26,7 @@ export type RowContext = {
   untracked: Set<string>
 }
 
-export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'edited' | 'unicode' | 'width' | 'now' | 'showAge'>): RowContext {
+export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'unicode' | 'width' | 'now' | 'showAge'>): RowContext {
   return {
     t,
     ...o,
@@ -62,7 +60,7 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
 }
 
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
-  const { t, theme, edited, unicode, width, now, showAge, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
+  const { t, theme, unicode, width, now, showAge, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
@@ -87,9 +85,8 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const meta = t.column === 'size' ? size() : t.column === 'time' ? time() : ''
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const badge = letter ? ` ${letter}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
-  const session = n.kind === 'dir' ? '' : edited[n.id] ? ` ${edited[n.id]}` : ''
   const indent = Math.max(0, r.depth - leftDepth) * 2
-  const cols = Math.max(4, width - indent - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length - session.length)
+  const cols = Math.max(4, width - indent - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length)
   const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
   const isRepo = n.kind === 'dir' && n.id === t.top
@@ -108,7 +105,6 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
         : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
   ]
   const right: Seg[] = []
-  if (session) right.push({ text: session, color: theme.muted })
   if (meta) right.push({ text: ` ${meta}`, color: theme.muted })
   if (loc && loc.added > 0) right.push({ text: ` +${loc.added}`, color: ADD_COLOR })
   if (loc && loc.removed > 0) right.push({ text: ` -${loc.removed}`, color: DEL_COLOR })

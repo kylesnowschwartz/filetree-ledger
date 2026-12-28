@@ -171,7 +171,7 @@ export function clearsState(on: any): { empty(): void; writes: string[] } {
   })
   return {
     empty() {
-      for (const key of ['tree', 'theme', 'activity', 'ledger']) emptied.add(key)
+      for (const key of ['tree', 'theme', 'activity']) emptied.add(key)
       writes.length = 0
     },
     writes,

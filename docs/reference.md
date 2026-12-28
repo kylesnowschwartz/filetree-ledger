@@ -41,8 +41,6 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 | Dates or ages | Last modified. Ages read `now`, `12m`, `3h`, `5d`, then the day (`Oct 9`) past a week and the year past a year |
 | Sizes | Files in bytes. Folders as disk usage, worked out in the background for the rows on screen |
 
-With the Session edits setting on, a file that Claude changed in this session also shows `+N −N T1,T3`. These are the lines added, the lines removed, and the numbers of the prompts that changed the file.
-
 ## Settings
 
 All settings are in `/config` under filetree.
@@ -54,7 +52,6 @@ All settings are in `/config` under filetree.
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
 | Right column | `diff`, `date`, `age`, `size` | Sets what the right column shows when a session starts |
 | Hints | `on`, `off` | `on` shows a line under the header outside a git repo that says git status starts after `git init` |
-| Session edits | `off`, `on` | `on` shows the session's line counts and prompt numbers on file rows. `/ledger` lists every edit either way |
 | Open with | empty, `preview`, or a command | Sets what double-click and Enter do with a file |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when the machine has a Nerd Font. On Windows and in the desktop app it uses plain Unicode. `nerd` or `plain` forces one |
 

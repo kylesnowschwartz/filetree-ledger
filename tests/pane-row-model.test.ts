@@ -12,8 +12,8 @@ const theme = { ...DEFAULT_THEME, fg: '#ffffff' }
 const node = (id: string, kind: FileNode['kind'] = 'file', extra: Partial<FileNode> = {}): FileNode => ({ id, parent: id.slice(0, id.lastIndexOf('/')), name: id.slice(id.lastIndexOf('/') + 1), kind, hidden: false, mtime: 0, size: 0, loaded: false, ...extra })
 const row = (n: FileNode, depth = 0, open = false): Row => ({ node: n, depth, open })
 const text = (segs: { text: string }[]) => segs.map(s => s.text).join('')
-const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { edited?: Record<string, string>; unicode?: boolean; width?: number; showAge?: boolean } = {}) =>
-  rowContext({ ...emptyTree('/r'), ...tree }, { theme, edited: o.edited ?? {}, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
+const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { unicode?: boolean; width?: number; showAge?: boolean } = {}) =>
+  rowContext({ ...emptyTree('/r'), ...tree }, { theme, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
 
 test('focus: the cursor, or the last flashed file while following Claude, never the branch row', async () => {
   const t = { ...emptyTree('/r'), cursor: '/r/c', flash: { bright: ['/r/a', '/r/b', BRANCH_ROW], dimmed: [], tones: {}, steady: [] } }
@@ -29,14 +29,13 @@ test('clean drops undefined fields, and folder counts show only the kinds presen
   expect(countSegs({ added: 2, modified: 0, deleted: 1 }, theme)).toEqual([{ text: ' ?:2', color: GIT_COLOR['?'] ?? ADD_COLOR }, { text: ' D:1', color: theme.urgent }])
 })
 
-test('a file row: indent, caret space, glyph, name, then its edit badge, line counts and git status', async () => {
-  const ctx = context({ git: { '/r/src/a.ts': 'M' }, diff: { '/r/src/a.ts': { added: 3, removed: 1 } } }, { edited: { '/r/src/a.ts': '+3 -1 t2' } })
+test('a file row: indent, caret space, glyph, name, then its line counts and git status', async () => {
+  const ctx = context({ git: { '/r/src/a.ts': 'M' }, diff: { '/r/src/a.ts': { added: 3, removed: 1 } } })
   const spec = rowSpec(row(node('/r/src/a.ts'), 1), ctx)
   expect(spec.id).toBe('/r/src/a.ts')
   expect(text(spec.left)).toBe('    · a.ts')
   expect(spec.left[3]).toEqual({ text: 'a.ts', color: GIT_COLOR.M, bold: false, strike: false })
   expect(spec.right).toEqual([
-    { text: ' +3 -1 t2', color: theme.muted },
     { text: ' +3', color: ADD_COLOR },
     { text: ' -1', color: DEL_COLOR },
     { text: ' M', color: GIT_COLOR.M, bold: true },

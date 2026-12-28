@@ -98,44 +98,12 @@ export type LineCounts = { added: number; removed: number }
 // Changed files by kind: added counts new files, untracked or staged.
 export type FileCounts = { added: number; modified: number; deleted: number }
 
-export type EditTool = 'Edit' | 'Write' | 'MultiEdit' | 'NotebookEdit'
-
-export type EditAuthor = { kind: 'main' } | { kind: 'subagent'; agentId: string }
-
-export type LedgerEdit = {
-  id: string
-  turn: number
-  author: EditAuthor
-  tool: EditTool
-  file: string
-  // Null when the tool's result carries no diff to count.
-  lines: LineCounts | null
-  // The main transcript row a press on the edit scrolls to: a main edit's own call; a subagent's,
-  // the main loop's call that started the agent the edit came from as the edit landed. Null when
-  // no such call is known.
-  jumpTarget: string | null
-}
-
-// A call that started a subagent, an Agent call or a SendMessage that woke it: its tool_use_id,
-// the agent that made it (absent for the main loop), and its turn.
-export type AgentCall = { id: string; spawnedIn?: string; turn: number }
-
-export type Ledger = {
-  // The headline of each turn's prompt, in turn order; the current turn is their count.
-  prompts: string[]
-  promptsAwaitingTurn: string[]
-  edits: LedgerEdit[]
-  // The latest call that started each subagent, by the subagent's id.
-  spawnedBy: Record<string, AgentCall>
-}
-
 declare module 'claude-code' {
   interface PluginState {
     filetree: {
       tree: FileTree
       theme: Theme
       activity: Activity[]
-      ledger: Ledger
     }
   }
 }

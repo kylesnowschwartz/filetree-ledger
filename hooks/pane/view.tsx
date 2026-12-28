@@ -24,8 +24,6 @@ export type PreviewWindow = { note: string | undefined; text: string; top: numbe
 export type PaneInput = {
   t: FileTree
   theme: Theme
-  // Line counts and turns of files this session changed, by path.
-  edited: Record<string, string>
   unicode: boolean
   surface: 'terminal' | 'desktop'
   bodyColumns: number
@@ -61,7 +59,7 @@ function faint(hex: string): string {
 
 export function renderPane(el: Elements['terminal'] | Elements['desktop'], input: PaneInput, content: PaneContent) {
   const { Box, Text, Button, Input } = el
-  const { t, theme, edited, unicode, nativeScroll, followClaude, showHints, pointer, shortPath, button } = input
+  const { t, theme, unicode, nativeScroll, followClaude, showHints, pointer, shortPath, button } = input
   // What the hovered header button does, left of the buttons, when it fits beside a title that
   // long; the buttons are Clients only so that they can say when the pointer is over them.
   const hint = (buttons: { id: string; hint: string }[], title: number) => {
@@ -92,7 +90,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   }
   const { now, live } = content
   const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]
-  const ctx = rowContext(t, { theme, edited, unicode, width: Math.max(24, input.bodyColumns), now, showAge: input.showAge })
+  const ctx = rowContext(t, { theme, unicode, width: Math.max(24, input.bodyColumns), now, showAge: input.showAge })
   const { bright, dimmed } = ctx
   const rows = visibleRows(t)
   const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)

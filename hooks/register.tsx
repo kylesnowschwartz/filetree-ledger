@@ -16,7 +16,6 @@ import { readSettings, type Settings } from './settings/settings'
 import { createViewport, keepTop, keepWindow } from './pane/viewport'
 import { createPaneInput, type PaneActions } from './pane/input'
 import { type PaneInput, renderPane } from './pane/view'
-import { badgesFor, LEDGER_COMMAND, registerLedger } from './ledger/register'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
 import { createRefresher, detectRepo } from './repo/repo'
@@ -30,9 +29,6 @@ import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const THEME = { plugin: 'filetree', key: 'theme' } as const
 const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
-// The engine takes a state key only as a literal in the reading file; the tree reads the ledger
-// here so a change to it redraws the badges, and hands the value to the ledger to interpret.
-const LEDGER = { plugin: 'filetree', key: 'ledger' } as const
 const PANE = 'filetree'
 
 // Replaced by the options when the hooks module registers.
@@ -248,10 +244,8 @@ function shortPath(path: string): string {
 export const register: Register = (on, options) => {
   settings = readSettings(options)
   rootChoice.docks = settings.opensAtStart
-  registerLedger(on)
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'filetree', description: 'Show the file tree; args: [path] (no path = cwd)' })
-    await $.command.register(LEDGER_COMMAND)
     const windows = (await $.env.get('OS')) === 'Windows_NT'
     useDrives(windows)
     host.home = posix(((await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || '').replace(/[\\/]+$/, ''))
@@ -409,15 +403,12 @@ export const register: Register = (on, options) => {
     // Drawing is pure, so the rebuild runs once this draw is done.
     if (rootChoice.owesRebuild && !t.root) $.clock.after(0, () => void rebuildAfterClear($).catch(() => undefined))
     const theme: Theme = (await $.state.get(THEME)).value ?? DEFAULT_THEME
-    // With the setting off the rows draw no badges, so the pane has no reason to read the ledger.
-    const edited = settings.showEdits ? badgesFor((await $.state.get(LEDGER)).value) : {}
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
     // there it draws every row and lets the engine scroll the body.
     viewport.nativeScroll = e.surface === 'desktop'
     const input: PaneInput = {
       t,
       theme,
-      edited,
       unicode,
       surface: e.surface,
       bodyColumns: e.props.bodyColumns,
