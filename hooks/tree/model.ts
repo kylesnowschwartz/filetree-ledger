@@ -8,7 +8,7 @@ export type Row = { node: FileNode; depth: number; open: boolean }
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 5
+export const TREE_SHAPE = 6
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -36,8 +36,6 @@ export function emptyTree(root: string): FileTree {
     counts: {},
     flash: null,
     scroll: null,
-    preview: '',
-    previewTop: 0,
   }
 }
 

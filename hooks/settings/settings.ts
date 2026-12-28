@@ -6,8 +6,6 @@ import type { Column } from '../../types'
 export type Settings = Readonly<{
   // 'auto', 'nerd' or 'plain': which icon set the rows draw.
   glyphs: string
-  // What opening a file runs: '' for the default app, 'preview' for the pane, else a command.
-  openWith: string
   // True when the view scrolls to what Claude reads, writes or commits.
   followClaude: boolean
   showReads: boolean
@@ -25,7 +23,6 @@ export function readSettings(options: PluginOptions | undefined): Settings {
   const activity = typeof options?.activity === 'string' ? options.activity : 'reads and writes'
   return Object.freeze({
     glyphs: typeof options?.glyphs === 'string' ? options.glyphs : 'auto',
-    openWith: typeof options?.open === 'string' ? options.open : '',
     followClaude: options?.follow !== 'off',
     showReads: activity.includes('reads'),
     showWrites: activity.includes('writes'),

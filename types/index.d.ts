@@ -80,8 +80,6 @@ export type FileTree = {
   // The rows lit after a tool touched them, shimmering then steady; null when none are.
   flash: Flash | null
   scroll: number | null
-  preview: string
-  previewTop: number
 }
 
 export type Theme = {

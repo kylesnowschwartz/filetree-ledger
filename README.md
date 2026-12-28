@@ -36,7 +36,6 @@ The pane opens when a session starts and follows the session's working directory
 | Open the pane, or show another folder | `/filetree` or `/filetree <path>` |
 | Tell Claude which file you mean | Click a file. Claude gets its path with your next prompt |
 | Find a file | Type in the search box. Enter jumps to the first match |
-| Open a file | Double-click it or press Enter. On macOS, Space shows it in Quick Look |
 | Copy a path | `y` copies the path relative to the folder the tree shows. `Y` copies the full path |
 | Change the right column | The column button in the header cycles line changes, dates and sizes |
 | Change the width | Drag the pane's left edge |

@@ -1,16 +1,14 @@
 import { type EngineInterface, type Register, update } from 'claude-code'
 import type { ButtonProps } from './button'
 
-import type { Activity, FileNode, FileTree, Theme } from '../types'
+import type { Activity, FileTree, Theme } from '../types'
 import { FONT_SCRIPT } from './glyphs/font'
 import { createFlasher } from './flash/flash'
 import { createActivityLog, storedActivities } from './activity/log'
 import { createScanner } from './scan/scan'
 import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
-import { createPreviewer } from './preview/preview'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
-import { createOpener } from './open/open'
 import { createHost } from './host/host'
 import { readSettings, type Settings } from './settings/settings'
 import { createViewport, keepTop, keepWindow } from './pane/viewport'
@@ -49,10 +47,8 @@ const sizer = createSizer()
 const searcher = createSearcher({ lister, host })
 const syncer = createSyncer({ lister, refresher, searcher })
 const gitWatch = createGitWatch({ syncer })
-const previewer = createPreviewer()
 const themeWatcher = createThemeWatcher()
-const opener = createOpener({ previewer, openWith: () => settings.openWith })
-const paneInput = createPaneInput({ lister, previewer, opener, viewport, pane: PANE })
+const paneInput = createPaneInput({ lister, viewport, pane: PANE })
 const scanner = createScanner({
   lister,
   refresher,
@@ -60,7 +56,6 @@ const scanner = createScanner({
   host,
   sizer,
   searcher,
-  previewer,
   shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),
   activityLog,
   follows: () => rootChoice.followsCwd,
@@ -103,7 +98,7 @@ async function setActivities($: EngineInterface, fn: (list: Activity[]) => Activ
 }
 
 function paneActionsFor($: EngineInterface): PaneActions {
-  return { pressHeader: id => pressHeader($, id), sync: () => syncer.sync(ioFor($)), openNode: n => openNode($, n) }
+  return { pressHeader: id => pressHeader($, id), sync: () => syncer.sync(ioFor($)) }
 }
 
 function ioFor($: EngineInterface): Io {
@@ -205,13 +200,6 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
   }
 }
 
-async function openNode($: EngineInterface, n: FileNode): Promise<void> {
-  if (n.kind === 'dir') {
-    rootChoice.followsCwd = false
-    await reset($, n.id)
-  } else await opener.openFile(ioFor($), n.id)
-}
-
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
   const t = await get($)
   if (id === 'up') {
@@ -234,7 +222,6 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     if ((await get($)).column === 'diff') await refresher.refresh(ioFor($))
   } else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
-  else if (id === 'external' && t.preview) await opener.openFile(ioFor($), t.preview, true)
 }
 
 function shortPath(path: string): string {
@@ -263,7 +250,6 @@ export const register: Register = (on, options) => {
       ageTick.restart(ioFor($), settings.showAge)
       const t = await get($)
       if (t.flash) await patch($, () => ({ flash: null }))
-      if (t.preview) await patch($, () => ({ preview: '', previewTop: 0 }))
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
       if (!t.root || t.nodes.length === 0 || (rootChoice.followsCwd && t.root !== cwd)) await reset($, cwd)
@@ -425,13 +411,11 @@ export const register: Register = (on, options) => {
       rows: props => <Client key="rows" module="./rows.tsx" props={props} />,
       onSearch: v => void searcher.search(ioFor($), v),
       onJump: v => void searcher.jump(ioFor($), v),
-      onClosePreview: () => void previewer.close(ioFor($)),
       wantSizes: dirs => sizer.want(ioFor($), dirs, t.dirSizes),
       onPlaced: placed => {
         viewport.view = placed
       },
     }
-    if (t.preview) return renderPane(el, input, { preview: await previewer.windowOf(ioFor($), t.preview, t.previewTop, e.props.scroll?.bodyRows, viewport.nativeScroll) })
     const now = await $.clock.now()
     return renderPane(el, input, { now, live: await activityLog.live(ioFor($), now) })
   })

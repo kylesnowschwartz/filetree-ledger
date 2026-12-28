@@ -11,10 +11,10 @@ const SHIMMER_MS = 3000
 const HOLD_MS = 12_000
 
 // The open folders a flash that opened folders keeps open: the root, lit folders, and folders
-// above a lit row, the cursor row, the selected file or the previewed file.
+// above a lit row, the cursor row or the selected file.
 function keptOpen(cur: FileTree, lit: string[]): Set<string> {
   const kept = new Set([cur.root, ...lit])
-  for (const id of [...lit, cur.cursor, cur.selected, cur.preview]) if (id && id !== BRANCH_ROW) for (const a of ancestorsOf(id, cur.root)) kept.add(a)
+  for (const id of [...lit, cur.cursor, cur.selected]) if (id && id !== BRANCH_ROW) for (const a of ancestorsOf(id, cur.root)) kept.add(a)
   return kept
 }
 

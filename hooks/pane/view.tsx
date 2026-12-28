@@ -18,9 +18,6 @@ const COLUMN_ICON = {
   size: { plain: 'Σ', nerd: '\u{f02ca}' },
 } as const
 
-// The preview text the pane shows, as the previewer cut it.
-export type PreviewWindow = { note: string | undefined; text: string; top: number; markdown: boolean }
-
 export type PaneInput = {
   t: FileTree
   theme: Theme
@@ -42,14 +39,13 @@ export type PaneInput = {
   rows: (props: RowsProps) => RenderElement
   onSearch: (query: string) => void
   onJump: (query: string) => void
-  onClosePreview: () => void
   // Hands over the shown folders; the sizer measures those with no size or a stale one.
   wantSizes: (dirs: string[]) => void
   onPlaced: (view: View) => void
 }
 
-// What the pane draws: the preview when one is open, else the tree with its header, search box and footer.
-export type PaneContent = { preview: PreviewWindow } | { now: number; live: Activity[] }
+// What the pane draws beyond the tree: the clock and the git activity for the footer.
+export type PaneContent = { now: number; live: Activity[] }
 
 function faint(hex: string): string {
   const v = parseInt(hex.slice(1), 16)
@@ -67,26 +63,6 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     if (!text) return null
     const room = input.bodyColumns - title - buttons.length * (input.surface === 'desktop' ? 3 : 2) - 2
     return text.length <= room ? <Text color={theme.muted}>{`${text} `}</Text> : null
-  }
-  if ('preview' in content) {
-    const win = content.preview
-    const name = t.preview !== t.root && inside(t.root, t.preview) ? relative(t.root, t.preview) : shortPath(t.preview)
-    const external = { id: 'external', label: unicode ? '↗' : '\u{f08e}', dim: true, hint: 'open in default app' }
-    return (
-      <Box flexDirection="column" minHeight={Math.max(1, input.bodyRows ?? 1)} backgroundColor={theme.bg || undefined}>
-        <Box flexDirection="row">
-          <Button key="back" plain label={unicode ? '← files' : '\u{f004d} files'} onPress={() => input.onClosePreview()} />
-          <Text> </Text>
-          <Box flexShrink={1} flexGrow={1}>
-            <Text bold wrap="truncate-start">{name}</Text>
-          </Box>
-          {hint([external], 8 + name.length)}
-          {button(external)}
-        </Box>
-        {win.note ? <Text dimColor>{win.note}</Text> : null}
-        {input.rows({ rows: [], active: '', activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer: false, preview: { text: win.text, path: t.preview, startLine: win.top + 1, markdown: win.markdown } })}
-      </Box>
-    )
   }
   const { now, live } = content
   const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]

@@ -11,7 +11,6 @@ import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
 import { pruneArgs, prunedUnder } from '../paths/prune'
-import type { createPreviewer } from '../preview/preview'
 import type { createSearcher } from '../search/search'
 import type { Host } from '../host/host'
 import type { createSizer } from '../sizes/sizes'
@@ -35,7 +34,6 @@ export type ScanDeps = {
   host: Host
   sizer: ReturnType<typeof createSizer>
   searcher: ReturnType<typeof createSearcher>
-  previewer: ReturnType<typeof createPreviewer>
   shows: () => { reads: boolean; writes: boolean }
   follows: () => boolean
 }
@@ -212,7 +210,6 @@ export function createScanner(deps: ScanDeps) {
 
   // Lists, reveals and flashes paths a tool touched; purple is a read, any other tone a write.
   async function touched(io: Io, paths: string[], tone: Tone, show: boolean): Promise<void> {
-    if (tone !== 'purple') deps.previewer.forget(paths)
     if (await io.tree.followCwd()) return
     const t = await io.tree.get()
     if (!t.root) return

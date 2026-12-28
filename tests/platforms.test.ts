@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { NERD, paneProps, type Ran, texts, world } from './world'
 
-test('macOS Claude Code app: desktop pane draws, selects, opens with open', { timeoutMs: 20_000 }, async ($, on) => {
+test('macOS Claude Code app: desktop pane draws, selects, and scans after a shell command', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/Users/k/proj'
   const clock = world(on, {
@@ -22,10 +22,6 @@ test('macOS Claude Code app: desktop pane draws, selects, opens with open', { ti
   expect(await texts(ui)).toContain('"selected: ","README.md"')
   const sent = await $.prompt.submit({ text: 'what is this?', wait: false } as any)
   expect(JSON.stringify(sent)).toContain(`${root}/README.md`)
-  await ui.post({ press: `${root}/README.md` }, { in: 'rows' })
-  await clock.settle()
-  expect(ran).toContainEqual(['open', '--', `${root}/README.md`])
-  expect(ran.some(a => a[0] === 'setsid' || a[0] === 'gio')).toBe(false)
   await $.tool.call({ tool: 'Bash', command: 'echo hi >> src/a.ts' } as any)
   await clock.settle()
   const finds = ran.filter(a => a[0] === 'find')
@@ -71,16 +67,11 @@ test('Windows: backslash paths shimmer, open hands the path to PowerShell as dat
   expect(shown).toContain('+1')
   await $.tool.call({ tool: 'Bash', command: 'echo x >> src/a.ts' } as any)
   await clock.settle()
-  await ui.post({ press: `${root}/a&calc&%USERNAME%.txt` }, { in: 'rows' })
-  await ui.post({ press: `${root}/a&calc&%USERNAME%.txt` }, { in: 'rows' })
-  await clock.settle()
-  expect(ran.find(a => a[0] === 'powershell')?.at(-1)).toContain('UseShellExecute = $true')
-  expect(envs.at(-1)).toEqual({ PANE_OPEN_TARGET: 'C:\\Users\\k\\proj\\a&calc&%USERNAME%.txt' })
   expect(ran.some(a => ['find', 'sh', 'uname', 'setsid', 'touch', 'cmd'].includes(a[0] ?? ''))).toBe(false)
   await ui.unmount()
 })
 
-test('Linux unchanged: GNU find -newermt outside a repo, xdg-open detached', { timeoutMs: 20_000 }, async ($, on) => {
+test('Linux: GNU find -newermt outside a repo', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/scratch'
   const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a\\b.txt', 'file'], ['c.txt', 'file']] }, status: '', numstat: '' }, ran)
@@ -94,11 +85,5 @@ test('Linux unchanged: GNU find -newermt outside a repo, xdg-open detached', { t
   const find = ran.find(a => a[0] === 'find')
   expect(find).toContain('-newermt')
   expect(ran.some(a => a[0] === 'touch')).toBe(false)
-  await ui.post({ press: `${root}/c.txt` }, { in: 'rows' })
-  await ui.post({ press: `${root}/c.txt` }, { in: 'rows' })
-  await clock.settle()
-  const opener = ran.find(a => a[0] === 'sh' && a[2]?.includes('setsid -f -w'))
-  expect(opener?.[2]).toContain('</dev/null >/dev/null 2>&1')
-  expect(opener?.at(-1)).toBe(`${root}/c.txt`)
   await ui.unmount()
 })

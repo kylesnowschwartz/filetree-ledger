@@ -52,26 +52,16 @@ All settings are in `/config` under filetree.
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
 | Right column | `diff`, `date`, `age`, `size` | Sets what the right column shows when a session starts |
 | Hints | `on`, `off` | `on` shows a line under the header outside a git repo that says git status starts after `git init` |
-| Open with | empty, `preview`, or a command | Sets what double-click and Enter do with a file |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when the machine has a Nerd Font. On Windows and in the desktop app it uses plain Unicode. `nerd` or `plain` forces one |
-
-Open with:
-
-- Empty opens the file in its default app.
-- `preview` shows the file in the pane, with Markdown rendered and code highlighted. Arrow keys, Page Up, Page Down and the wheel scroll. `←` or `h` goes back to the tree.
-- A command runs in place of the default app. `{path}` is the file and `{dir}` its folder. Without `{path}` the path goes last. Examples: `zed {path}`, `code -g {path}`.
-- The command runs without a shell, so quote a word that holds spaces. It should start the viewer and return.
 
 ## Keys and mouse
 
 | Input | Action |
 |---|---|
 | Click | Selects a file, or opens and closes a folder |
-| Double-click, or Ctrl-click or Shift-click | Opens a file. On a folder, shows that folder as the tree |
 | `↑` `↓` or `k` `j` | Move the cursor |
 | `→` `←` or `l` `h` | Open or close a folder |
-| Enter | Opens a file, or opens and closes a folder |
-| Space | Shows a file in Quick Look on macOS |
+| Enter or Space | Selects a file, or opens and closes a folder |
 | `y`, `Y` | Copies the path from the tree's folder, or the full path |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 

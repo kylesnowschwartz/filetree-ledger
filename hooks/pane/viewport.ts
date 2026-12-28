@@ -70,9 +70,9 @@ export function keepWindow(cur: FileTree, followClaude: boolean, nativeScroll: b
 }
 
 // What the pane's render and input handlers share between calls: the placed window, whether the
-// engine scrolls the body, the header button under the pointer, and the last row press.
-export type Viewport = { view: View; nativeScroll: boolean; hovered: string; lastPress: { key: string; at: number } }
+// engine scrolls the body, and the header button under the pointer.
+export type Viewport = { view: View; nativeScroll: boolean; hovered: string }
 
 export function createViewport(): Viewport {
-  return { view: { from: 0, max: 0 }, nativeScroll: false, hovered: '', lastPress: { key: '', at: 0 } }
+  return { view: { from: 0, max: 0 }, nativeScroll: false, hovered: '' }
 }
