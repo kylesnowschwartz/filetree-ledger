@@ -85,7 +85,7 @@ All settings are in `/config` under filetree.
 
 | Input | Action |
 |---|---|
-| Click on a file | Moves the cursor to the file |
+| Click on a file | Highlights the file. A click on the highlighted file clears the highlight |
 | Click on a closed folder | Opens the folder with every row shown |
 | Click on an open folder that ends in `⋯` | Shows the hidden rows. On a row of several folders, each click shows the rows of one folder, the deepest first |
 | Click on any other open folder | Closes the folder |

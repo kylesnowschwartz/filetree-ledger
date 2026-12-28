@@ -31,13 +31,13 @@ export function createPaneInput(deps: PaneInputDeps) {
     io.ui.toast(done.isCopied ? `Copied ${text}` : 'Could not copy the path')
   }
 
-  // A press on a file moves the cursor to it. A press on a closed folder opens it with every row shown; on an
+  // A press on a file moves the cursor to it; a press on the cursor's file clears the cursor. A press on a closed folder opens it with every row shown; on an
   // open row that hides rows it shows the rows of the deepest folder that hides some, unless shut
   // is true; on any other open folder it closes the folder.
   async function toggle(io: Io, n: FileNode, shut = false): Promise<void> {
     if (n.kind === 'dir' && !(await io.tree.get()).expanded.includes(n.id)) await lister.loadDirs(io, [n.id])
     await io.tree.patch(t => {
-      if (n.kind !== 'dir') return { cursor: n.id }
+      if (n.kind !== 'dir') return { cursor: t.cursor === n.id ? '' : n.id }
       const open = new Set(t.expanded)
       const full = new Set(t.showsAll)
       const hider = shut ? undefined : visibleRows(t).find(r => r.node.id === n.id)?.hides

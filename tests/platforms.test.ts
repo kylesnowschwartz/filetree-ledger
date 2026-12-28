@@ -20,6 +20,13 @@ test('macOS Claude Code app: desktop pane draws, selects, and scans after a shel
   await ui.post({ press: `${root}/README.md` }, { in: 'rows' })
   await clock.settle()
   expect(await texts(ui)).toContain(`"active":"${root}/README.md"`)
+  // A second click on the file clears the highlight, and a third sets it again.
+  await ui.post({ press: `${root}/README.md` }, { in: 'rows' })
+  await clock.settle()
+  expect(await texts(ui)).toContain('"active":""')
+  await ui.post({ press: `${root}/README.md` }, { in: 'rows' })
+  await clock.settle()
+  expect(await texts(ui)).toContain(`"active":"${root}/README.md"`)
   const sent = await $.prompt.submit({ text: 'what is this?', wait: false } as any)
   expect(JSON.stringify(sent)).not.toContain(`${root}/README.md`)
   await $.tool.call({ tool: 'Bash', command: 'echo hi >> src/a.ts' } as any)
