@@ -97,6 +97,8 @@ All settings are in `/config` under filetree.
 
 Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, touched rows or every row, collapse all. Hover a button to see what it does.
 
+An `@path` in a prompt opens the tree at that file.
+
 ## Terminals
 
 - **herdr:** row clicks need herdr 0.9.1 or later. On older versions the rows ignore the mouse and the rest of the pane works.
