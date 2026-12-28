@@ -95,7 +95,7 @@ All settings are in `/config` under filetree.
 | `→` `←` or `l` `h` | Open or close a folder |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 
-Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, touched rows or every row, collapse all. Hover a button to see what it does.
+Header buttons, left to right: follow the working directory, reload, show hidden files, touched rows or every row, collapse all. Hover a button to see what it does.
 
 ## Terminals
 

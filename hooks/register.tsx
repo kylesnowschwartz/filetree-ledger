@@ -20,7 +20,7 @@ import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
 import { dropBelow, emptyTree, storedTree } from './tree/model'
-import { dirname, inside, posix, resolve, useDrives } from './paths/posix'
+import { inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
@@ -176,10 +176,7 @@ async function finePointerOk($: EngineInterface): Promise<boolean> {
 
 async function pressHeader($: EngineInterface, id: string): Promise<void> {
   const t = await get($)
-  if (id === 'up') {
-    rootChoice.followsCwd = false
-    await reset($, dirname(t.root))
-  } else if (id === 'cwd') {
+  if (id === 'cwd') {
     rootChoice.followsCwd = true
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
