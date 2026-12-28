@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { fullscreen, paneProps, type Ran, shimmer, texts, type World, world } from './world'
+import { paneProps, type Ran, shimmer, texts, type World, world } from './world'
 
 test('macOS app: every header button works on the desktop surface', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
@@ -25,7 +25,7 @@ test('macOS app: every header button works on the desktop surface', { timeoutMs:
   await ui.press({ key: 'collapse' })
   await clock.settle()
   expect(await texts(ui)).not.toContain(`"id":"${root}/src/a.ts"`)
-  await $.command.run(fullscreen('..'))
+  await ui.press({ key: 'up' })
   await clock.settle()
   expect(await texts(ui)).toContain('"proj"')
   await ui.press({ key: 'cwd' })
