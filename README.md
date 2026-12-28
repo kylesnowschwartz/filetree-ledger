@@ -45,7 +45,7 @@ The pane opens when a session starts and follows the session's working directory
 | Orange | Claude edited or created the file |
 | Green | Claude committed the file |
 
-A touched file keeps a dim shade of its color until Claude moves on to other files. From the first touch, the tree shows only the touched files, their folders, and rows with a git status letter.
+A touched file keeps a dim shade of its color until Claude moves on to other files. From the first touch, the tree shows only the touched files, their folders, and rows with a git status letter. A file that Claude touches outside the tree's folder shows below the tree, under a line that names its folder.
 
 | To see | Do |
 |---|---|

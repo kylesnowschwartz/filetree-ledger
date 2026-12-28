@@ -4,6 +4,7 @@ import type { Activity, FileTree, LineCounts, Theme } from '../../types'
 import type { ButtonProps } from '../button'
 import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
+import { outsideRows } from '../outside/rows'
 import { inside, relative } from '../paths/posix'
 import type { RowsProps } from '../rows'
 import { BRANCH_ROW, type Row, visibleRows } from '../tree/model'
@@ -55,7 +56,8 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const rows = visibleRows(t)
   // The repo the branch row is about: the one that holds the root, or the latest one below it.
   const repo = t.top ? t.root : (t.repos[t.repos.length - 1] ?? '')
-  const fixed = 1 + (repo ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
+  const outside = outsideRows(ctx, shortPath)
+  const fixed = 1 + (repo ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0) + outside.length
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
@@ -166,7 +168,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
           {`${relative(t.root, edge.folder)}/`}
         </Text>
       )}
-      {input.rows({ rows: specs, active: t.cursor, activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer, ...(bar ? { bar } : {}) })}
+      {input.rows({ rows: [...specs, ...outside], active: t.cursor, activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer, ...(bar ? { bar } : {}) })}
       <Box flexGrow={1} />
       {(t.selected || latest) && (
         <Box flexDirection="row">

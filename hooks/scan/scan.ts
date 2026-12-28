@@ -22,6 +22,10 @@ const NO_REPO_DEPTH = 4
 const DEEP_FOLDER_LIMIT = 6
 const FIND_LIMIT = 200
 const READ_REVEAL_LIMIT = 12
+const OUTSIDE_DEPTH = 6
+const OUTSIDE_PATH_LIMIT = 4
+// The file that marks when a command started.
+const MARK_FILE = /\/filetree-[^/]*\.mark$/
 // The most files of one Grep or Glob result that the tree reveals and flashes.
 export const MATCH_REVEAL_LIMIT = 60
 
@@ -53,6 +57,8 @@ type Scan = {
   reads: string[]
   // The latest repo below the root that the commands name; '' when the root is in a repo or they name none.
   repo: string
+  // The folders and files the commands name.
+  paths: string[]
 }
 
 function taskEnds(text: string): [string, string][] {
@@ -84,12 +90,14 @@ export function createScanner(deps: ScanDeps) {
     return stats.filter(Boolean)
   }
 
-  async function changedSince(io: Pick<Io, 'process'>, root: string, since: Since, depth: number, ignored: string[] = []): Promise<string[]> {
+  // The paths at or below root that changed since the commands started; with filesOnly, the files
+  // among them, root included.
+  async function changedSince(io: Pick<Io, 'process'>, root: string, since: Since, depth: number, ignored: string[] = [], filesOnly = false): Promise<string[]> {
     if (rootOfDisk(root)) return []
-    const test = since.mark ? ['-newer', since.mark] : ['-newermt', `@${(since.ms / 1000).toFixed(3)}`]
+    const test = [...(since.mark ? ['-newer', since.mark] : ['-newermt', `@${(since.ms / 1000).toFixed(3)}`]), ...(filesOnly ? ['-type', 'f'] : [])]
     try {
       const run = await io.process.run(['find', '-H', root, '-xdev', ...(depth ? ['-maxdepth', String(depth)] : []), ...pruneArgs(root, deps.host.home, ignored.filter(p => inside(root, p)).slice(0, 40)), ...test, '-print0'], { timeoutMs: 8_000 })
-      return run.stdout.split('\0').filter(p => p && p !== root)
+      return run.stdout.split('\0').filter(p => p && (filesOnly || p !== root))
     } catch {
       return []
     }
@@ -146,6 +154,23 @@ export function createScanner(deps: ScanDeps) {
     if ((await deps.repos.note(io, hits)).gained) await refresher.refresh(io)
     const touchTone = actions.find(a => !['commit', 'push', 'add'].includes(a.verb))?.tone ?? 'orange'
     if (deps.shows().writes) for (const id of hits) if (present.has(id)) tones[id] = touchTone
+    if (deps.shows().writes && since.os !== 'win32') for (const id of await changedOutsideRoot(io, root, scan.paths, since)) tones[id] = touchTone
+  }
+
+  // Files the commands changed outside the tree's folder: the changed files at or below each path
+  // the commands name there, to OUTSIDE_DEPTH levels. A path that holds the tree's folder, the
+  // home folder and a disk root are not searched.
+  async function changedOutsideRoot(io: Pick<Io, 'process'>, root: string, paths: string[], since: Since): Promise<string[]> {
+    const named = [...new Set(paths)].filter(p => !inside(root, p) && !inside(p, root) && p !== deps.host.home && !rootOfDisk(p)).slice(0, OUTSIDE_PATH_LIMIT)
+    const found = await Promise.all(named.map(p => changedSince(io, p, since, OUTSIDE_DEPTH, [], true)))
+    return [...new Set(found.flat())].filter(p => !MARK_FILE.test(p)).slice(0, READ_REVEAL_LIMIT)
+  }
+
+  // The paths outside the tree's folder that are files.
+  async function filesOutside(io: Pick<Io, 'fs'>, root: string, paths: string[]): Promise<string[]> {
+    const outside = [...new Set(paths)].filter(p => !inside(root, p)).slice(0, READ_REVEAL_LIMIT)
+    const kinds = await Promise.all(outside.map(p => io.fs.stat(p).then(s => s.kind, () => 'other')))
+    return outside.filter((_, i) => kinds[i] === 'file')
   }
 
   // Files the commands read, flashed purple unless a write already toned them.
@@ -161,6 +186,7 @@ export function createScanner(deps: ScanDeps) {
       const shown = new Set((await io.tree.get()).nodes.map(n => n.id))
       for (const r of found) if (shown.has(r) && !tones[r]) tones[r] = 'purple'
     }
+    for (const r of await filesOutside(io, root, reads)) if (!tones[r]) tones[r] = 'purple'
   }
 
   // Files a commit or an add named, flashed green, and the branch row for git actions that move it.
@@ -195,11 +221,12 @@ export function createScanner(deps: ScanDeps) {
     const before = refresher.changesIn(t.root) ?? {}
     if (jobs.some(j => j.initRepo)) await detectRepo(io)
     else if (!t.top && (await io.fs.exists(join(t.root, '.git')))) await detectRepo(io)
-    const noted = await deps.repos.note(io, jobs.flatMap(j => j.paths))
+    const paths = jobs.flatMap(j => j.paths)
+    const noted = await deps.repos.note(io, paths)
     const probed = await io.tree.get()
     if ((probed.top || probed.repos.length) && (writes || probed.top !== t.top || noted.gained)) await refresher.refresh(io)
     const fresh = await io.tree.get()
-    const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads, repo: noted.tops[noted.tops.length - 1] ?? '' }
+    const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads, repo: noted.tops[noted.tops.length - 1] ?? '', paths }
     const tones: Record<string, Tone> = {}
     if (writes) await toneWrites(io, scan, tones)
     if (deps.shows().reads) await toneReads(io, scan, tones)
@@ -233,25 +260,30 @@ export function createScanner(deps: ScanDeps) {
     })
   }
 
-  // Lists, reveals and flashes paths a tool touched; purple is a read, any other tone a write.
+  // Lists, reveals and flashes paths a tool touched; purple is a read, any other tone a write. A
+  // file outside the tree's folder is flashed without a listing.
   async function touched(io: Io, paths: string[], tone: Tone, show: boolean): Promise<void> {
     if (await io.tree.followCwd()) return
     const t = await io.tree.get()
     if (!t.root) return
-    const within = paths.map(posix).filter(p => inside(t.root, p))
-    if (within.length === 0) return
-    const noted = await deps.repos.note(io, within)
-    if (tone !== 'purple') {
-      await lister.revealPaths(io, within.map(dirname))
-      await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
-      await refresher.refresh(io)
-    } else {
-      await lister.revealPaths(io, within)
-      if (noted.gained) await refresher.refresh(io)
+    const all = paths.map(posix)
+    const within = all.filter(p => inside(t.root, p))
+    const outside = await filesOutside(io, t.root, all)
+    if (within.length === 0 && outside.length === 0) return
+    if (within.length) {
+      const noted = await deps.repos.note(io, within)
+      if (tone !== 'purple') {
+        await lister.revealPaths(io, within.map(dirname))
+        await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
+        await refresher.refresh(io)
+      } else {
+        await lister.revealPaths(io, within)
+        if (noted.gained) await refresher.refresh(io)
+      }
     }
     if (!show) return
     const tones: Record<string, Tone> = {}
-    for (const p of within) tones[p] = tone
+    for (const p of [...within, ...outside]) tones[p] = tone
     await flasher.flash(io, tones)
   }
 

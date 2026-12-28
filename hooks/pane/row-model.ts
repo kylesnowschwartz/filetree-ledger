@@ -40,9 +40,10 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'unicode' 
   }
 }
 
-// The row the window centres on: the last flashed file while the view follows Claude, else the cursor.
+// The row the window centres on: the last flashed file in the tree's folder while the view follows
+// Claude, else the cursor.
 export function focusOf(t: FileTree, followClaude: boolean): string {
-  return followClaude && t.flash ? ([...t.flash.bright].reverse().find(id => id !== BRANCH_ROW) ?? t.cursor) : t.cursor
+  return followClaude && t.flash ? ([...t.flash.bright].reverse().find(id => id !== BRANCH_ROW && inside(t.root, id)) ?? t.cursor) : t.cursor
 }
 
 export function clean(segs: Seg[]): Seg[] {

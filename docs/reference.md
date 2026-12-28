@@ -51,6 +51,15 @@ From the first file that Claude touches in a session, the tree shows touched row
 - Folders that each show one open folder share a row, named with the path, such as `app/packages/tui`. A path too long for the pane keeps the start of its first folder and its whole last folder, such as `tail-cl…/tui`.
 - The filter button in the header switches between touched rows and every row. Files keep their colors in both views.
 
+## Files outside the tree's folder
+
+A file that Claude touches outside the tree's folder shows below the tree. A grey line names its folder, such as `~/Code/dotfiles/claude/`, and the file sits under that line.
+
+- The file shimmers and keeps its dim shade by the same rules as a file in the tree.
+- The group takes 8 rows at most, a folder line included. The files touched last win the rows.
+- These files show no git status. A click on one does nothing, and a right-click copies its path.
+- After a shell command, the tree looks for changed files at each path outside the tree's folder that the command names, 6 levels down. It does not look in the home folder, a disk root, or a folder that holds the tree's folder.
+
 ## Right column
 
 The right column shows `+N -N` against HEAD for changed files and closed folders. A new file shows its line count. Unchanged rows show nothing.
