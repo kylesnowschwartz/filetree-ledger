@@ -20,7 +20,7 @@ import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
 import { dropBelow, emptyTree, storedTree } from './tree/model'
-import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
+import { dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
 const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
@@ -152,16 +152,6 @@ async function exists($: EngineInterface, path: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-async function reveal($: EngineInterface, paths: string[]): Promise<void> {
-  if (await followCwd($)) return
-  await lister.revealPaths(ioFor($), paths)
-  await patch($, cur => {
-    const open = new Set(cur.expanded)
-    for (const p of paths) for (const a of ancestorsOf(p, cur.root)) open.add(a)
-    return { expanded: [...open], cursor: paths[paths.length - 1] ?? cur.cursor, scroll: null }
-  })
 }
 
 async function fontState($: EngineInterface, charset: string): Promise<'ok' | 'stale' | 'missing'> {
@@ -319,27 +309,6 @@ export const register: Register = (on, options) => {
     const t = await get($)
     const context = [...(e.context ?? [])]
     if (t.selected && (await exists($, t.selected))) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${t.selected}`)
-    // A mention is relative to where the session runs, which a pinned tree root need not be.
-    const cwd = await cwdOf($)
-    const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
-      .map(m => (m[1] ?? '').replace(/[.,;:!?)]+$/, ''))
-      .filter(Boolean)
-      .map(p => resolve(cwd, p, host.home))
-      .filter(p => inside(t.root, p))
-    if (mentions.length) {
-      void (async () => {
-        const found: string[] = []
-        for (const p of mentions) {
-          try {
-            await $.fs.stat(p)
-            found.push(p.replace(/\/$/, ''))
-          } catch {
-            continue
-          }
-        }
-        if (found.length) await reveal($, found)
-      })()
-    }
     return next(context.length ? { ...e, context } : e)
   })
 
