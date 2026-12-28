@@ -58,6 +58,7 @@ All settings are in `/config` under filetree.
 | `→` `←` or `l` `h` | Open or close a folder |
 | Enter or Space | Selects a file, or opens and closes a folder |
 | `y`, `Y` | Copies the path from the tree's folder, or the full path |
+| Right-click, Shift-right-click | Copies the row's path from the tree's folder, or the full path |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 
 Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, collapse all. Hover a button to see what it does.

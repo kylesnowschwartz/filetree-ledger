@@ -52,6 +52,7 @@ The line at the bottom of the pane shows the last `git` or `gh` operation, such 
 
 - In a terminal, the pane shows only in the fullscreen layout and at 110 columns or wider.
 - Line counts for new files cover text files up to 256 KB and the first 200 new files.
+
 ## Contributing
 
 Turn on the pre-commit hook once per clone. It runs `claude plugin validate` and `claude plugin test .` before each commit that touches the plugin.
