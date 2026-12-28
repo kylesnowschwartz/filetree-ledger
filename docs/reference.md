@@ -63,7 +63,7 @@ A file that Claude touches outside the tree's folder shows below the tree. A gre
 
 - The file shimmers and keeps its dim shade by the same rules as a file in the tree.
 - The group takes 8 rows at most, a folder line included. The files touched last win the rows.
-- These files show no git status. A click on one does nothing.
+- These files show no git status. A click on one does nothing, and a right-click copies its path.
 - After a shell command, the tree looks for changed files at each path outside the tree's folder that the command names, 6 levels down. It does not look in the home folder, a disk root, or a folder that holds the tree's folder.
 
 ## Right column
@@ -93,6 +93,8 @@ All settings are in `/config` under filetree.
 | Enter or Space | Does what a click does |
 | `↑` `↓` or `k` `j` | Move the cursor |
 | `→` `←` or `l` `h` | Open or close a folder |
+| `y`, `Y` | Copies the path from the tree's folder, or the full path |
+| Right-click, Shift-right-click | Copies the row's path from the tree's folder, or the full path |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 
 Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, touched rows or every row, collapse all. Hover a button to see what it does.

@@ -2,6 +2,7 @@ import type { Next, UiMessageArgument, UiScrollInput } from 'claude-code'
 
 import type { FileNode } from '../../types'
 import type { Io } from '../io'
+import { inside } from '../paths/posix'
 import type { createLister } from '../tree/listing'
 import { visibleRows } from '../tree/model'
 import { scrolledBy, scrolledTo, type Viewport } from './viewport'
@@ -22,6 +23,13 @@ export type PaneInputDeps = {
 // The pane's pointer, key and wheel handling: header buttons, row presses, keys and the scroll bar.
 export function createPaneInput(deps: PaneInputDeps) {
   const { lister, viewport, pane } = deps
+
+  async function copyPath(io: Pick<Io, 'tree' | 'ui'>, id: string, absolute: boolean, surface?: string): Promise<void> {
+    const t = await io.tree.get()
+    const text = !absolute && id !== t.root && inside(t.root, id) ? id.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : id
+    const done = await io.ui.copy({ text, ...(surface ? { surface: surface as 'terminal' } : {}) })
+    io.ui.toast(done.isCopied ? `Copied ${text}` : 'Could not copy the path')
+  }
 
   // A press on a file selects it. A press on a closed folder opens it with every row shown; on an
   // open row that hides rows it shows the rows of the deepest folder that hides some, unless shut
@@ -57,9 +65,13 @@ export function createPaneInput(deps: PaneInputDeps) {
       return {}
     }
     if (e.requestId !== pane || e.element !== 'rows' || !e.data || typeof e.data !== 'object') return next(e)
-    const data = e.data as { press?: unknown; key?: unknown; ctrl?: unknown; shift?: unknown; scrollTo?: unknown }
+    const data = e.data as { press?: unknown; key?: unknown; ctrl?: unknown; shift?: unknown; scrollTo?: unknown; copy?: unknown }
     void actions.sync()
     const t = await io.tree.get()
+    if (typeof data.copy === 'string') {
+      await copyPath(io, data.copy, Boolean(data.shift), e.surface)
+      return {}
+    }
     if (typeof data.scrollTo === 'number') {
       const to = scrolledTo(viewport.view, data.scrollTo)
       if (to !== t.scroll) await io.tree.patch(() => ({ scroll: to }))
@@ -86,6 +98,7 @@ export function createPaneInput(deps: PaneInputDeps) {
     else if (data.key === 'pagedown') await move(10)
     else if (data.key === 'home') await move(-rows.length)
     else if (data.key === 'end') await move(rows.length)
+    else if (cur && (data.key === 'y' || data.key === 'Y')) await copyPath(io, cur.id, data.key === 'Y' || Boolean(data.shift), e.surface)
     else if (cur && (data.key === 'right' || data.key === 'l') && cur.kind === 'dir' && !t.expanded.includes(cur.id)) await toggle(io, cur)
     else if (cur && (data.key === 'left' || data.key === 'h')) {
       if (cur.kind === 'dir' && t.expanded.includes(cur.id)) await toggle(io, cur, true)
