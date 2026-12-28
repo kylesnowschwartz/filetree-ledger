@@ -60,13 +60,16 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
   return out
 }
 
-// A joined row's path cut to cols columns: the start of the first folder and the whole last
-// folder, or the end of the path where the last folder alone is too long.
+// A joined row's path cut to cols columns: the start of the path, then the last folder. The last
+// folder is whole where that leaves the first folder half the columns or more; else each gets half.
 export function fitPath(path: string, cols: number): string {
   if (path.length <= cols) return path
+  const room = cols - 2
+  if (room < 4) return '…' + path.slice(1 - cols)
   const last = path.slice(path.lastIndexOf('/') + 1)
-  const head = cols - last.length - 2
-  return head >= 1 ? `${path.slice(0, head)}…/${last}` : '…' + path.slice(1 - cols)
+  const head = Math.max(room - last.length, Math.min(path.indexOf('/'), Math.floor(room / 2)))
+  const tail = room - head
+  return `${path.slice(0, head)}…/${last.length > tail ? last.slice(0, tail - 1) + '…' : last}`
 }
 
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
@@ -96,7 +99,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const cols = Math.max(4, width - indent - 6 - locText.length - badge.length - more.length)
   const name = r.path ? fitPath(r.path, cols) : n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
-  const isRepo = n.kind === 'dir' && n.id === t.top
+  const isRepo = n.kind === 'dir' && (n.id === t.top || t.repos.includes(n.id))
   const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
   const lit = isBright || isDim
   // A lit row whose shimmer has ended holds one colour of its tone; a traced file that is not lit

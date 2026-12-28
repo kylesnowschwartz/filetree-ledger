@@ -31,6 +31,8 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 - A folder takes one git letter for the files inside it: the first of `U`, `?`, `M`, `A`, `D`, `T`, `R`, `C` that any file inside has.
 - A closed folder shows its letter and its `+N -N`. An open folder shows neither, because its files show their own.
 - The header shows the branch, its upstream, and `↑N` and `↓N` for commits ahead and behind.
+- A folder that is not in a git repo can hold repos. The tree reads git status for a repo below it once Claude touches a file there or names it in a shell command, and for the 8 repos touched last. The header then shows the branch of the latest repo and that repo's folder in place of the upstream.
+- A commit that you make outside Claude in a repo below the tree's folder shows at your next prompt.
 - In a terminal, when every row on screen is inside one folder, the rows start at the left edge and a grey line above them names that folder.
 
 ## Touched rows
@@ -62,7 +64,7 @@ All settings are in `/config` under filetree.
 | Claude activity | `reads and writes`, `writes`, `reads`, `none` | Sets which activity colors rows. Git status, line counts and the bottom line always show |
 | Follow Claude | `on`, `off` | `on` scrolls the tree to what Claude reads, writes or commits. `off` keeps the view where you put it |
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
-| Hints | `on`, `off` | `on` shows a line under the header outside a git repo that says git status starts after `git init` |
+| Hints | `on`, `off` | `on` shows a line under the header, while the tree reads no git repo, that says git status starts after `git init` |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when the machine has a Nerd Font. On Windows and in the desktop app it uses plain Unicode. `nerd` or `plain` forces one |
 
 ## Keys and mouse

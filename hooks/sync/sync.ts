@@ -21,7 +21,7 @@ export function createSyncer(deps: SyncDeps) {
     const t = await io.tree.get()
     if (!t.root) return
     await deps.lister.loadDirs(io, [t.root, ...openDirs(t)])
-    if (t.top) await deps.refresher.refresh(io)
+    if (t.top || t.repos.length) await deps.refresher.refresh(io)
   }
 
   return { sync }

@@ -9,7 +9,9 @@ import { dirname, inside, join, posix, rootOfDisk, underAny } from '../paths/pos
 import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
+import { commandPaths } from '../shell/dirs'
 import { readOnly, readTargets } from '../shell/reads'
+import type { createRepoFinder } from '../repo/below'
 import { pruneArgs } from '../paths/prune'
 import type { Host } from '../host/host'
 import type { createLister } from '../tree/listing'
@@ -24,12 +26,14 @@ const READ_REVEAL_LIMIT = 12
 export const MATCH_REVEAL_LIMIT = 60
 
 export type Since = { ms: number; mark: string; os: 'linux' | 'darwin' | 'win32' }
-export type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean }
+// paths holds the folders and files the command names, the session's folder first.
+export type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean; paths: string[] }
 type Background = { p: Pending | null; job: Job; reads: string[] }
 
 export type ScanDeps = {
   lister: ReturnType<typeof createLister>
   refresher: ReturnType<typeof createRefresher>
+  repos: ReturnType<typeof createRepoFinder>
   flasher: ReturnType<typeof createFlasher>
   activityLog: ReturnType<typeof createActivityLog>
   host: Host
@@ -47,6 +51,8 @@ type Scan = {
   before: Record<string, Change>
   actions: GitAction[]
   reads: string[]
+  // The latest repo below the root that the commands name; '' when the root is in a repo or they name none.
+  repo: string
 }
 
 function taskEnds(text: string): [string, string][] {
@@ -90,12 +96,23 @@ export function createScanner(deps: ScanDeps) {
   }
 
   // Outside a repo the search from the root stops NO_REPO_DEPTH levels down. Each open folder
-  // directly under the root, up to DEEP_FOLDER_LIMIT of them, is searched to any depth.
+  // directly under the root, up to DEEP_FOLDER_LIMIT of them, and each repo the tree reads below
+  // the root is searched to any depth, without the paths git ignores.
   async function changedOutsideRepo(io: Pick<Io, 'process'>, t: FileTree, since: Since): Promise<string[]> {
     const open = new Set(t.expanded)
-    const deep = t.nodes.filter(n => n.parent === t.root && n.kind === 'dir' && open.has(n.id)).slice(0, DEEP_FOLDER_LIMIT)
-    const found = await Promise.all([changedSince(io, t.root, since, NO_REPO_DEPTH), ...deep.map(n => changedSince(io, n.id, since, 0))])
+    const folders = t.nodes.filter(n => n.parent === t.root && n.kind === 'dir' && open.has(n.id)).slice(0, DEEP_FOLDER_LIMIT).map(n => n.id)
+    const deep = [...folders, ...t.repos.filter(r => !folders.some(f => inside(f, r)))]
+    const found = await Promise.all([changedSince(io, t.root, since, NO_REPO_DEPTH), ...deep.map(dir => changedSince(io, dir, since, 0, t.ignored))])
     return [...new Set(found.flat())]
+  }
+
+  // The repo of the last of paths that is in one, below a root that is in none.
+  async function repoIn(io: Pick<Io, 'fs'>, paths: string[], root: string): Promise<string> {
+    for (const p of [...paths].reverse()) {
+      const top = await deps.repos.repoOf(io, p, root)
+      if (top) return top
+    }
+    return ''
   }
 
   async function changedInRepo(io: Pick<Io, 'fs' | 'process'>, root: string, since: Since, before: Record<string, Change>, ignored: string[]): Promise<{ hits: string[]; gone: string[] }> {
@@ -126,6 +143,7 @@ export function createScanner(deps: ScanDeps) {
       return { expanded: cur.expanded.filter(id => ids.has(id)) }
     })
     const present = new Set((await io.tree.get()).nodes.map(n => n.id))
+    if ((await deps.repos.note(io, hits)).gained) await refresher.refresh(io)
     const touchTone = actions.find(a => !['commit', 'push', 'add'].includes(a.verb))?.tone ?? 'orange'
     if (deps.shows().writes) for (const id of hits) if (present.has(id)) tones[id] = touchTone
   }
@@ -150,8 +168,11 @@ export function createScanner(deps: ScanDeps) {
     const { ignored, actions } = scan
     const final = await io.tree.get()
     const committed = actions.some(a => a.verb === 'commit')
-    if ((committed || actions.some(a => a.verb === 'add')) && final.top) {
-      const paths = (await gitPaths(io, final.root, final.prefix, committed)).filter(x => !underAny(x, ignored, final.root)).slice(0, READ_REVEAL_LIMIT)
+    // The repo the commands ran git in: the root's repo, or the latest repo below the root that
+    // the commands name.
+    const repo = final.top ? { dir: final.root, prefix: final.prefix } : scan.repo ? { dir: scan.repo, prefix: '' } : null
+    if ((committed || actions.some(a => a.verb === 'add')) && repo) {
+      const paths = (await gitPaths(io, repo.dir, repo.prefix, committed)).filter(x => !underAny(x, ignored, final.root)).slice(0, READ_REVEAL_LIMIT)
       await lister.revealPaths(io, paths)
       const shown = new Set((await io.tree.get()).nodes.map(n => n.id))
       for (const x of paths) if (shown.has(x)) tones[x] = 'green'
@@ -174,10 +195,11 @@ export function createScanner(deps: ScanDeps) {
     const before = refresher.changesIn(t.root) ?? {}
     if (jobs.some(j => j.initRepo)) await detectRepo(io)
     else if (!t.top && (await io.fs.exists(join(t.root, '.git')))) await detectRepo(io)
+    const noted = await deps.repos.note(io, jobs.flatMap(j => j.paths))
     const probed = await io.tree.get()
-    if (probed.top && (writes || probed.top !== t.top)) await refresher.refresh(io)
+    if ((probed.top || probed.repos.length) && (writes || probed.top !== t.top || noted.gained)) await refresher.refresh(io)
     const fresh = await io.tree.get()
-    const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads }
+    const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads, repo: noted.tops[noted.tops.length - 1] ?? '' }
     const tones: Record<string, Tone> = {}
     if (writes) await toneWrites(io, scan, tones)
     if (deps.shows().reads) await toneReads(io, scan, tones)
@@ -218,11 +240,15 @@ export function createScanner(deps: ScanDeps) {
     if (!t.root) return
     const within = paths.map(posix).filter(p => inside(t.root, p))
     if (within.length === 0) return
+    const noted = await deps.repos.note(io, within)
     if (tone !== 'purple') {
       await lister.revealPaths(io, within.map(dirname))
       await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
       await refresher.refresh(io)
-    } else await lister.revealPaths(io, within)
+    } else {
+      await lister.revealPaths(io, within)
+      if (noted.gained) await refresher.refresh(io)
+    }
     if (!show) return
     const tones: Record<string, Tone> = {}
     for (const p of within) tones[p] = tone
@@ -266,9 +292,11 @@ export function createScanner(deps: ScanDeps) {
     const actions = gitActions(command)
     const quiet = !actions.length && readOnly(command)
     const since = await sinceNow(io, shell && !quiet)
+    const paths = shell ? commandPaths(command, cwd, deps.host.home) : []
     const before = actions.some(a => a.verb === 'commit') ? await io.tree.get() : null
-    const head = before?.top ? await headOf(io, before.root) : ''
-    const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(io, actions), command, head } : null
+    const dir = before ? (before.top ? before.root : await repoIn(io, paths, before.root)) : ''
+    const head = dir ? await headOf(io, dir) : ''
+    const pending: Pending | null = actions.length ? { actions, ids: await activityLog.start(io, actions), command, head, dir } : null
     let result: Awaited<ReturnType<typeof next>>
     try {
       result = await next(e)
@@ -288,7 +316,7 @@ export function createScanner(deps: ScanDeps) {
     if (shell) {
       const out: Partial<BuiltinToolResults['Bash']> = !result.isError && result.result && typeof result.result === 'object' ? (result.result as Partial<BuiltinToolResults['Bash']>) : {}
       const reads = deps.shows().reads ? readTargets(command, cwd, typeof out.stdout === 'string' ? out.stdout : '', deps.host.home) : []
-      const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true }
+      const job: Job = { actions: [], since, initRepo: actions.some(a => a.init), readOnly: quiet || result.isReadOnly === true, paths }
       if (out.backgroundTaskId) background.set(out.backgroundTaskId, { p: pending, job, reads })
       else void (async () => {
         const results = pending ? await outcomes(io, pending, !result.isError, out.gitOperation) : []

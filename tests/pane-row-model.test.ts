@@ -169,7 +169,10 @@ test('a joined row names its path and, where the path is too long, keeps the sta
   expect(text(rowSpec(joined, context()).left)).toBe('▾ ■ tail-claude-mux/packages/tui ⋯')
   expect(text(rowSpec(joined, context({}, { width: 26 })).left)).toBe('▾ ■ tail-claude…/tui ⋯')
   expect(fitPath('a/b', 8)).toBe('a/b')
-  expect(fitPath('app/packages/a-long-folder-name', 10)).toBe('…lder-name')
+  expect(fitPath('yahoo-ff/draft-agent/recon', 14)).toBe('yahoo-f…/recon')
+  expect(fitPath('age-of-claude/plugin/vendor/claude_hooks', 14)).toBe('age-of…/claud…')
+  expect(fitPath('app/packages/a-long-folder-name', 10)).toBe('app…/a-lo…')
+  expect(fitPath('app/packages/a-long-folder-name', 5)).toBe('…name')
 })
 
 test('a row indents two columns per level below the left edge, and its name takes the columns the indent frees', async () => {

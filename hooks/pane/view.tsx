@@ -53,7 +53,9 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const ctx = rowContext(t, { theme, unicode, width: Math.max(24, input.bodyColumns) })
   const { bright, dimmed } = ctx
   const rows = visibleRows(t)
-  const fixed = 1 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
+  // The repo the branch row is about: the one that holds the root, or the latest one below it.
+  const repo = t.top ? t.root : (t.repos[t.repos.length - 1] ?? '')
+  const fixed = 1 + (repo ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
@@ -71,8 +73,8 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   }
   const { from, max, pinned, shown } = placed
   input.onPlaced({ from, max })
-  const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
-  const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
+  const totals: LineCounts = (repo ? t.diff[repo] : undefined) ?? { added: 0, removed: 0 }
+  const rootCounts = repo ? countSegs(t.counts[repo], theme) : []
   const buttons = [
     { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
     { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !input.follow, hint: 'follow the cwd' },
@@ -91,8 +93,10 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined
 
   const branchRow = () => {
-    if (!t.top || !t.branch) return null
+    if (!repo || !t.branch) return null
     const b = t.branch
+    // Beside the branch: its upstream, or the repo's folder where the repo is below the root.
+    const beside = t.top ? b.upstream : relative(t.root, repo)
     const isFlash = bright.has(BRANCH_ROW)
     const tone = t.flash?.tones[BRANCH_ROW] ?? 'teal'
     const label = b.head
@@ -106,10 +110,10 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
           {b.ahead > 0 && <Text color={TONES.teal?.solid}>{` ↑${b.ahead}`}</Text>}
           {b.behind > 0 && <Text color={TONES.blue?.solid}>{` ↓${b.behind}`}</Text>}
         </Box>
-        {b.upstream && (
+        {beside && (
           <Box flexShrink={1} overflow="hidden">
             <Text color={theme.muted} wrap="truncate-end">
-              {` ${b.upstream}`}
+              {` ${beside}`}
             </Text>
           </Box>
         )}
@@ -156,7 +160,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
         </Box>
       </Box>
       {branchRow()}
-      {!t.top && showHints && <Text color={theme.muted} wrap="truncate-end">{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
+      {!repo && showHints && <Text color={theme.muted} wrap="truncate-end">{unicode ? '± ' : '\u{e702} '}no git repo · git status starts after git init</Text>}
       {edge.folder !== t.root && (
         <Text color={theme.muted} wrap="truncate-start">
           {`${relative(t.root, edge.folder)}/`}

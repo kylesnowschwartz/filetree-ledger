@@ -1,6 +1,6 @@
 import type { Timer } from 'claude-code'
 
-import type { LineCounts } from '../../types'
+import type { FileTree, LineCounts } from '../../types'
 import type { Io } from '../io'
 import { join } from '../paths/posix'
 import { type Change, mapper, parseGit, parseNumstat, rollCounts, rollUp } from './parse'
@@ -101,21 +101,20 @@ export function createRefresher() {
   let changes: { root: string; files: Record<string, Change> } = { root: '', files: {} }
   let counted = new Map<string, Counted>()
 
-  async function readGit(io: Pick<Io, 'process' | 'tree' | 'fs' | 'clock'>): Promise<void> {
-    const t = await io.tree.get()
-    if (!t.root || !t.top) return
-    const root = t.root
+  // Git status and line counts of the files under dir, a folder in a repo; prefix is dir's path
+  // from the repo's top. Letters and counts roll up to dir. null when git cannot read it.
+  async function readRepo(io: Pick<Io, 'process' | 'fs' | 'clock'>, dir: string, prefix: string, known: Map<string, Counted>): Promise<(Partial<FileTree> & { files: Record<string, Change>; seen: Map<string, Counted> }) | null> {
     try {
-      const status = await git(io, root, ['status', '--porcelain=v1', '-b', '-z', '--ignored=traditional', '--untracked-files=normal', '--', '.'])
-      if (status.exitCode !== 0) return
-      const parsed = parseGit(status.stdout, root, t.prefix)
+      const status = await git(io, dir, ['status', '--porcelain=v1', '-b', '-z', '--ignored=traditional', '--untracked-files=normal', '--', '.'])
+      if (status.exitCode !== 0) return null
+      const parsed = parseGit(status.stdout, dir, prefix)
       const diff: Record<string, LineCounts> = {}
-      const head = await git(io, root, ['diff', 'HEAD', '--numstat', '-z', '--', '.'])
-      if (head.exitCode === 0) parseNumstat(head.stdout, root, t.prefix, diff)
+      const head = await git(io, dir, ['diff', 'HEAD', '--numstat', '-z', '--', '.'])
+      if (head.exitCode === 0) parseNumstat(head.stdout, dir, prefix, diff)
       const files = { ...parsed.files }
       if (parsed.untrackedDirs.length) {
-        const others = await git(io, root, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...parsed.untrackedDirs.map(d => d.slice(root.length + 1) || '.')])
-        if (others.exitCode === 0) for (const rel of others.stdout.split('\0').filter(Boolean)) files[join(root, rel)] = 'new'
+        const others = await git(io, dir, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...parsed.untrackedDirs.map(d => d.slice(dir.length + 1) || '.')])
+        if (others.exitCode === 0) for (const rel of others.stdout.split('\0').filter(Boolean)) files[join(dir, rel)] = 'new'
       }
       const staged: Record<string, number> = {}
       for (const [path, c] of Object.entries(diff)) {
@@ -123,27 +122,55 @@ export function createRefresher() {
         staged[path] = c.added
         delete diff[path]
       }
-      const fresh = await countNewLines(io, Object.keys(files).filter(p => files[p] === 'new' && !(p in staged)), counted)
-      counted = fresh.seen
-      const newLines = rollUp(Object.fromEntries(Object.entries({ ...staged, ...fresh.lines }).map(([p, n]) => [p, { added: n, removed: 0 }])), root)
-      changes = { root, files }
-      await io.tree.patch(cur =>
-        cur.root === root
-          ? {
-              git: parsed.git,
-              folderStatus: parsed.folderStatus,
-              ignored: parsed.ignored,
-              untrackedDirs: parsed.untrackedDirs,
-              branch: parsed.branch,
-              counts: rollCounts(files, root),
-              diff: rollUp(diff, root),
-              newLines: Object.fromEntries(Object.entries(newLines).map(([p, c]) => [p, c.added])),
-            }
-          : {},
-      )
+      const fresh = await countNewLines(io, Object.keys(files).filter(p => files[p] === 'new' && !(p in staged)), known)
+      const newLines = rollUp(Object.fromEntries(Object.entries({ ...staged, ...fresh.lines }).map(([p, n]) => [p, { added: n, removed: 0 }])), dir)
+      return {
+        files,
+        seen: fresh.seen,
+        git: parsed.git,
+        folderStatus: parsed.folderStatus,
+        ignored: parsed.ignored,
+        untrackedDirs: parsed.untrackedDirs,
+        branch: parsed.branch,
+        counts: rollCounts(files, dir),
+        diff: rollUp(diff, dir),
+        newLines: Object.fromEntries(Object.entries(newLines).map(([p, c]) => [p, c.added])),
+      }
     } catch {
-      return
+      return null
     }
+  }
+
+  // Reads the repo that holds the root, or each repo below a root that is in none, and stores the
+  // result as one set of maps. The branch is that of the root's repo, or of the latest repo below.
+  async function readGit(io: Pick<Io, 'process' | 'tree' | 'fs' | 'clock'>): Promise<void> {
+    const t = await io.tree.get()
+    if (!t.root) return
+    const root = t.root
+    const dirs = t.top ? [root] : t.repos
+    if (dirs.length === 0) return
+    const read = await Promise.all(dirs.map(dir => readRepo(io, dir, t.top ? t.prefix : '', counted)))
+    if (t.top && !read[0]) return
+    const files: Record<string, Change> = {}
+    const seen = new Map<string, Counted>()
+    const all = { git: {}, folderStatus: {}, counts: {}, diff: {}, newLines: {}, ignored: [] as string[], untrackedDirs: [] as string[], branch: null as FileTree['branch'] }
+    for (const repo of read) {
+      if (!repo) continue
+      Object.assign(files, repo.files)
+      for (const [path, c] of repo.seen) seen.set(path, c)
+      Object.assign(all.git, repo.git)
+      Object.assign(all.folderStatus, repo.folderStatus)
+      Object.assign(all.counts, repo.counts)
+      Object.assign(all.diff, repo.diff)
+      Object.assign(all.newLines, repo.newLines)
+      all.ignored.push(...(repo.ignored ?? []))
+      all.untrackedDirs.push(...(repo.untrackedDirs ?? []))
+      all.branch = repo.branch ?? null
+    }
+    if (!read[read.length - 1]) all.branch = null
+    counted = seen
+    changes = { root, files }
+    await io.tree.patch(cur => (cur.root === root ? all : {}))
   }
 
   function refresh(io: Pick<Io, 'process' | 'tree' | 'fs' | 'clock'>): Promise<void> {

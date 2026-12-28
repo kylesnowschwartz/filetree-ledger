@@ -15,6 +15,7 @@ import { type PaneInput, renderPane } from './pane/view'
 import type { Io } from './io'
 import { createLister } from './tree/listing'
 import { createRefresher, detectRepo } from './repo/repo'
+import { createRepoFinder } from './repo/below'
 import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
@@ -44,6 +45,7 @@ const paneInput = createPaneInput({ lister, viewport, pane: PANE })
 const scanner = createScanner({
   lister,
   refresher,
+  repos: createRepoFinder(),
   flasher,
   host,
   shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),

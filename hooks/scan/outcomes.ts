@@ -6,7 +6,8 @@ import { headOf } from '../repo/repo'
 import { type GitAction, kindText } from '../shell/git-actions'
 import { chainOf } from '../shell/segments'
 
-export type Pending = { actions: GitAction[]; ids: number[]; command: string; head: string }
+// dir is the folder git ran in and head its HEAD before the command; both '' when no repo is known.
+export type Pending = { actions: GitAction[]; ids: number[]; command: string; head: string; dir: string }
 export type GitOperation = NonNullable<BuiltinToolResults['Bash']['gitOperation']>
 
 const PROOF: Record<string, (op: GitOperation) => boolean> = {
@@ -20,7 +21,7 @@ const PROOF: Record<string, (op: GitOperation) => boolean> = {
 
 export async function outcomes(io: Pick<Io, 'process' | 'session' | 'tree'>, p: Pending, ok: boolean, op: GitOperation | undefined): Promise<Outcome[]> {
   const chain = chainOf(p.command)
-  const after = p.actions.some(a => a.verb === 'commit') && !op?.commit ? await headOf(io, (await io.tree.get()).root || (await io.session.cwd())) : ''
+  const after = p.actions.some(a => a.verb === 'commit') && !op?.commit ? await headOf(io, p.dir || (await io.tree.get()).root || (await io.session.cwd())) : ''
   return p.actions.map(a => {
     if (a.verb === 'commit') {
       const sha = op?.commit?.sha || (after && after !== p.head ? after : '')

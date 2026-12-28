@@ -23,7 +23,7 @@ export function holderOf(r: Row): string {
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 9
+export const TREE_SHAPE = 10
 
 // A folder with this many quiet rows hides them.
 const QUIET_LIMIT = 1
@@ -47,6 +47,7 @@ export function emptyTree(root: string): FileTree {
     untrackedDirs: [],
     top: '',
     prefix: '',
+    repos: [],
     branch: null,
     counts: {},
     flash: null,

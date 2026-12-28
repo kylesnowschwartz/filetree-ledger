@@ -69,8 +69,13 @@ export type FileTree = {
   newLines: Record<string, number>
   ignored: string[]
   untrackedDirs: string[]
+  // The top folder of the repo that holds the root; '' when the root is not in a repo.
   top: string
   prefix: string
+  // Where the root is not in a repo: the top folders of the repos below it that tools touched,
+  // the latest last. Git status is read for these.
+  repos: string[]
+  // The branch of the repo that holds the root, or of the latest repo below it.
   branch: Branch | null
   // A folder's changed files below it, by kind of change.
   counts: Record<string, FileCounts>
