@@ -31,12 +31,25 @@ export function createPaneInput(deps: PaneInputDeps) {
     io.ui.toast(done.isCopied ? `Copied ${text}` : 'Could not copy the path')
   }
 
-  async function toggle(io: Io, n: FileNode): Promise<void> {
+  // A press on a file selects it. A press on a closed folder opens it with every row shown; on an
+  // open row that hides rows it shows the rows of the deepest folder that hides some, unless shut
+  // is true; on any other open folder it closes the folder.
+  async function toggle(io: Io, n: FileNode, shut = false): Promise<void> {
     if (n.kind === 'dir' && !(await io.tree.get()).expanded.includes(n.id)) await lister.loadDirs(io, [n.id])
     await io.tree.patch(t => {
+      if (n.kind !== 'dir') return { cursor: n.id, selected: n.id }
       const open = new Set(t.expanded)
-      if (n.kind === 'dir') open.has(n.id) ? open.delete(n.id) : open.add(n.id)
-      return { expanded: [...open], cursor: n.id, selected: n.kind === 'dir' ? t.selected : n.id }
+      const full = new Set(t.showsAll)
+      const hider = shut ? undefined : visibleRows(t).find(r => r.node.id === n.id)?.hides
+      if (!open.has(n.id)) {
+        open.add(n.id)
+        full.add(n.id)
+      } else if (hider) full.add(hider)
+      else {
+        open.delete(n.id)
+        full.delete(n.id)
+      }
+      return { expanded: [...open], showsAll: [...full], cursor: n.id }
     })
   }
 
@@ -88,7 +101,7 @@ export function createPaneInput(deps: PaneInputDeps) {
     else if (cur && (data.key === 'y' || data.key === 'Y')) await copyPath(io, cur.id, data.key === 'Y' || Boolean(data.shift), e.surface)
     else if (cur && (data.key === 'right' || data.key === 'l') && cur.kind === 'dir' && !t.expanded.includes(cur.id)) await toggle(io, cur)
     else if (cur && (data.key === 'left' || data.key === 'h')) {
-      if (cur.kind === 'dir' && t.expanded.includes(cur.id)) await toggle(io, cur)
+      if (cur.kind === 'dir' && t.expanded.includes(cur.id)) await toggle(io, cur, true)
       else if (cur.parent !== t.root) await io.tree.patch(() => ({ cursor: cur.parent }))
     } else if (cur && (data.key === 'return' || data.key === ' ' || data.key === 'space')) await toggle(io, cur)
     return {}

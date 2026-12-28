@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import type { FileNode } from '../types'
 import { TONES } from '../hooks/flash/tones'
 import { GIT_COLOR } from '../hooks/glyphs/icons'
-import { ADD_COLOR, clean, countSegs, DEL_COLOR, focusOf, leftEdge, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
+import { ADD_COLOR, clean, countSegs, DEL_COLOR, fitPath, focusOf, leftEdge, rowContext, rowModel, rowSpec } from '../hooks/pane/row-model'
 import { parseGit } from '../hooks/repo/parse'
 import { DEFAULT_THEME } from '../hooks/theme/theme'
 import { BRANCH_ROW, emptyTree, type Row } from '../hooks/tree/model'
@@ -144,6 +144,32 @@ test('the left edge: the folder that holds every drawn row, and the depth that d
   // Rows in two folders with none directly inside the shared one keep one level of indent.
   expect(leftEdge([file('/r/a/b/c.ts', 2), file('/r/a/d/e.ts', 2)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
   expect(leftEdge([file('/r/a/b/c/d.ts', 3), row(node('/r/a/e', 'dir'), 1), file('/r/a/f.ts', 1)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
+  // A joined row sits in the folder that holds its first folder, and its rows sit one level in.
+  const joined: Row = { node: node('/r/a/b/c', 'dir'), depth: 1, open: true, path: 'b/c', within: '/r/a' }
+  expect(leftEdge([joined, file('/r/a/b/c/d.ts', 2)], '/r')).toEqual({ folder: '/r/a', leftDepth: 1 })
+  expect(leftEdge([file('/r/a/b/c/d.ts', 2), file('/r/a/b/c/e.ts', 2)], '/r')).toEqual({ folder: '/r/a/b/c', leftDepth: 2 })
+  expect(leftEdge([{ ...joined, depth: 0, path: 'a/b/c', within: '/r' }, file('/r/a/b/c/d.ts', 1)], '/r')).toEqual({ folder: '/r', leftDepth: 0 })
+})
+
+test('a traced file holds the lightest dim shade of its tone once it is not lit; a row that hides rows ends in a muted mark', async () => {
+  const traced = context({ trace: [{ id: '/r/a.ts', tone: 'orange', at: 0 }], git: { '/r/a.ts': 'M' } })
+  const spec = rowSpec(row(node('/r/a.ts')), traced)
+  expect(spec.left[2]).toEqual({ text: '· ', color: TONES.orange.dim[3] })
+  expect(spec.left[3]).toEqual({ text: 'a.ts', color: TONES.orange.dim[3], bold: false })
+  expect(spec.right).toEqual([{ text: ' M', color: GIT_COLOR.M, bold: true }])
+  const lit = rowSpec(row(node('/r/a.ts')), context({ trace: [{ id: '/r/a.ts', tone: 'orange', at: 0 }], flash: { bright: ['/r/a.ts'], dimmed: [], tones: { '/r/a.ts': 'purple' }, steady: [] } }))
+  expect(lit.left[3]).toMatchObject({ shimmer: 'purple' })
+  const hiding = rowSpec({ ...row(node('/r/src', 'dir'), 0, true), hides: '/r/src' }, context())
+  expect(text(hiding.left)).toBe('▾ ■ src ⋯')
+  expect(hiding.left[4]).toEqual({ text: ' ⋯', color: theme.muted })
+})
+
+test('a joined row names its path and, where the path is too long, keeps the start of the first folder and the whole last one', async () => {
+  const joined: Row = { node: node('/r/tail-claude-mux/packages/tui', 'dir'), depth: 0, open: true, path: 'tail-claude-mux/packages/tui', within: '/r', hides: '/r/tail-claude-mux/packages/tui' }
+  expect(text(rowSpec(joined, context()).left)).toBe('▾ ■ tail-claude-mux/packages/tui ⋯')
+  expect(text(rowSpec(joined, context({}, { width: 26 })).left)).toBe('▾ ■ tail-claude…/tui ⋯')
+  expect(fitPath('a/b', 8)).toBe('a/b')
+  expect(fitPath('app/packages/a-long-folder-name', 10)).toBe('…lder-name')
 })
 
 test('a row indents two columns per level below the left edge, and its name takes the columns the indent frees', async () => {

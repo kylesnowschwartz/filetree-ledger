@@ -1,9 +1,9 @@
-import type { FileCounts, FileTree, GitLetter, Theme } from '../../types'
+import type { FileCounts, FileTree, GitLetter, Theme, Tone } from '../../types'
 import { TONES } from '../flash/tones'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
 import { dirname, inside, underAny } from '../paths/posix'
 import type { RowSpec, Seg } from '../rows'
-import { BRANCH_ROW, type Row } from '../tree/model'
+import { BRANCH_ROW, holderOf, type Row } from '../tree/model'
 
 const ROWS_BUDGET = 80_000
 export const ADD_COLOR = '#98c379'
@@ -20,6 +20,8 @@ export type RowContext = {
   bright: Set<string>
   dimmed: Set<string>
   steady: Set<string>
+  // The tone of each traced file.
+  traced: Map<string, Tone>
   ignored: Set<string>
   untracked: Set<string>
 }
@@ -32,6 +34,7 @@ export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'unicode' 
     bright: new Set(t.flash?.bright),
     dimmed: new Set(t.flash?.dimmed),
     steady: new Set(t.flash?.steady),
+    traced: new Map(t.trace.map(e => [e.id, e.tone])),
     ignored: new Set(t.ignored),
     untracked: new Set(t.untrackedDirs),
   }
@@ -57,8 +60,17 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
   return out
 }
 
+// A joined row's path cut to cols columns: the start of the first folder and the whole last
+// folder, or the end of the path where the last folder alone is too long.
+export function fitPath(path: string, cols: number): string {
+  if (path.length <= cols) return path
+  const last = path.slice(path.lastIndexOf('/') + 1)
+  const head = cols - last.length - 2
+  return head >= 1 ? `${path.slice(0, head)}…/${last}` : '…' + path.slice(1 - cols)
+}
+
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
-  const { t, theme, unicode, width, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
+  const { t, theme, unicode, width, leftDepth, bright, dimmed, steady, traced, ignored, untracked } = ctx
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
@@ -80,14 +92,17 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const badge = letter ? ` ${letter}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
   const indent = Math.max(0, r.depth - leftDepth) * 2
-  const cols = Math.max(4, width - indent - 6 - locText.length - badge.length)
-  const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
+  const more = r.hides ? ' ⋯' : ''
+  const cols = Math.max(4, width - indent - 6 - locText.length - badge.length - more.length)
+  const name = r.path ? fitPath(r.path, cols) : n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
   const isRepo = n.kind === 'dir' && n.id === t.top
   const glyph = unicode ? (n.kind === 'dir' ? '■' : '·') : fileIcon(n, r.open, isRepo)
   const lit = isBright || isDim
-  // A lit row whose shimmer has ended holds one colour of its tone.
-  const held = lit && steady.has(n.id) ? (isDim ? TONES[tone].dim[1] : TONES[tone].solid) : undefined
+  // A lit row whose shimmer has ended holds one colour of its tone; a traced file that is not lit
+  // holds the lightest dim shade of its tone.
+  const trace = traced.get(n.id)
+  const held = lit ? (steady.has(n.id) ? (isDim ? TONES[tone].dim[1] : TONES[tone].solid) : undefined) : trace ? TONES[trace].dim[3] : undefined
   const left: Seg[] = [
     { text: ' '.repeat(indent) },
     { text: caret, color: theme.muted },
@@ -97,6 +112,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
       : lit
         ? { text: name, shimmer: tone, dim: isDim, bold: isBright }
         : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
+    ...(more ? [{ text: more, color: theme.muted }] : []),
   ]
   const right: Seg[] = []
   if (loc && loc.added > 0) right.push({ text: ` +${loc.added}`, color: ADD_COLOR })
@@ -111,11 +127,11 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
 export function leftEdge(drawn: Row[], root: string): { folder: string; leftDepth: number } {
   const first = drawn[0]
   if (!first) return { folder: root, leftDepth: 0 }
-  let folder = first.node.parent
-  while (folder !== root && inside(root, folder) && !drawn.every(r => inside(folder, r.node.parent))) folder = dirname(folder)
+  let folder = holderOf(first)
+  while (folder !== root && inside(root, folder) && !drawn.every(r => inside(folder, holderOf(r)))) folder = dirname(folder)
   if (folder === root || !inside(root, folder)) return { folder: root, leftDepth: 0 }
   const shallowest = Math.min(...drawn.map(r => r.depth))
-  return { folder, leftDepth: drawn.some(r => r.node.parent === folder) ? shallowest : shallowest - 1 }
+  return { folder, leftDepth: drawn.some(r => holderOf(r) === folder) ? shallowest : shallowest - 1 }
 }
 
 // The rows the pane draws: a note for an empty tree, the pinned rows and a gap row, then the window;

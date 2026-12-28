@@ -1,6 +1,6 @@
 # filetree
 
-filetree is a Claude Code mod, a plugin that changes Claude Code's own interface. It puts a file tree in the right sidebar. The tree shows git status and line changes. It colors each file that Claude reads, edits or commits.
+filetree is a Claude Code mod, a plugin that changes Claude Code's own interface. It puts a file tree in the right sidebar. The tree shows git status and line changes. It colors each file that Claude reads, edits or commits, and hides the rows that Claude did not touch.
 
 ![Claude edits two files and commits them; their rows change color in the tree](media/filetree-session.gif)
 
@@ -45,6 +45,13 @@ The pane opens when a session starts and follows the session's working directory
 | Purple | Claude read or searched the file |
 | Orange | Claude edited or created the file |
 | Green | Claude committed the file |
+
+A touched file keeps a dim shade of its color for 10 minutes. While any file has a color, the tree shows only those files, their folders, and rows with a git status letter.
+
+| To see | Do |
+|---|---|
+| The other rows of one folder | Click a folder that ends in `⋯` |
+| Every row | Click the filter button in the header |
 
 The line at the bottom of the pane shows the last `git` or `gh` operation, such as `committed a05fbe7`. [docs/reference.md](docs/reference.md) lists every color, setting and key.
 

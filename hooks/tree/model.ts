@@ -1,14 +1,32 @@
 import type { FileNode, FileTree } from '../../types'
-import { dirname, inside, join } from '../paths/posix'
+import { ancestorsOf, dirname, inside, join } from '../paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
-export type Row = { node: FileNode; depth: number; open: boolean }
+export type Row = {
+  node: FileNode
+  depth: number
+  open: boolean
+  // A row that joins a run of folders: the run's names as a path, ending in the row's node.
+  path?: string
+  // The folder that holds a joined row's first folder.
+  within?: string
+  // The deepest folder of the row that hides its quiet rows.
+  hides?: string
+}
+
+// The folder a row sits in.
+export function holderOf(r: Row): string {
+  return r.within ?? r.node.parent
+}
 
 // The id of the header row that shows the git branch; it is not a path.
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 8
+export const TREE_SHAPE = 9
+
+// A folder with this many quiet rows hides them.
+const QUIET_LIMIT = 1
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -32,6 +50,9 @@ export function emptyTree(root: string): FileTree {
     branch: null,
     counts: {},
     flash: null,
+    trace: [],
+    touchedOnly: true,
+    showsAll: [],
     scroll: null,
   }
 }
@@ -98,23 +119,55 @@ export function replaceChildren(nodes: FileNode[], listed: Map<string, FileNode[
   return [...out.map(n => (listed.has(n.id) ? { ...n, loaded: true } : n)), ...fresh]
 }
 
+// The rows of the open folders, top to bottom. Once a file in the tree is lit or traced, and while
+// touchedOnly is true, a folder with QUIET_LIMIT or more quiet rows hides them, unless it is in
+// showsAll. A row is quiet when it has no git status letter and is none of these, nor above one of
+// them: a lit or traced file, the cursor row, the selected file, an open folder in showsAll. A
+// folder whose one shown row is an open folder joins it on one row, which stands for the deepest
+// folder.
 export function visibleRows(t: FileTree): Row[] {
   const kids = new Map<string, FileNode[]>()
+  const present = new Set<string>()
   for (const n of t.nodes) {
     if (!t.showHidden && n.hidden) continue
+    present.add(n.id)
     const list = kids.get(n.parent)
     if (list) list.push(n)
     else kids.set(n.parent, [n])
   }
+  const touched = [...(t.flash?.bright ?? []), ...t.trace.map(e => e.id)].filter(id => present.has(id))
+  const hiding = t.touchedOnly && touched.length > 0
+  const loud = new Set<string>()
+  const full = new Set(t.showsAll)
   const open = new Set(t.expanded)
+  if (hiding) for (const id of [...touched, t.cursor, t.selected, ...t.showsAll.filter(dir => open.has(dir))]) if (id) for (const a of [id, ...ancestorsOf(id, t.root)]) loud.add(a)
+  const isQuiet = (n: FileNode) => !loud.has(n.id) && !t.git[n.id] && !t.folderStatus[n.id]
+  const shownIn = (dir: string): { list: FileNode[]; hides: boolean } => {
+    const all = kids.get(dir) ?? []
+    if (!hiding || full.has(dir)) return { list: all, hides: false }
+    const loudOnes = all.filter(n => !isQuiet(n))
+    return all.length - loudOnes.length >= QUIET_LIMIT ? { list: loudOnes, hides: true } : { list: all, hides: false }
+  }
   const rows: Row[] = []
-  const walk = (dir: string, depth: number) => {
-    for (const n of kids.get(dir) ?? []) {
-      const isOpen = n.kind === 'dir' && open.has(n.id)
-      rows.push({ node: n, depth, open: isOpen })
-      if (isOpen) walk(n.id, depth + 1)
+  const walk = (list: FileNode[], dir: string, depth: number) => {
+    for (const first of list) {
+      const isOpen = first.kind === 'dir' && open.has(first.id)
+      const names = [first.name]
+      let n = first
+      let inner = isOpen ? shownIn(n.id) : null
+      let hides = inner?.hides ? n.id : ''
+      while (inner && inner.list.length === 1) {
+        const only = inner.list[0]
+        if (!only || only.kind !== 'dir' || !open.has(only.id)) break
+        n = only
+        names.push(n.name)
+        inner = shownIn(n.id)
+        if (inner.hides) hides = n.id
+      }
+      rows.push({ node: n, depth, open: isOpen, ...(names.length > 1 ? { path: names.join('/'), within: dir } : {}), ...(hides ? { hides } : {}) })
+      if (inner) walk(inner.list, n.id, depth + 1)
     }
   }
-  walk(t.root, 0)
+  walk(shownIn(t.root).list, t.root, 0)
   return rows
 }

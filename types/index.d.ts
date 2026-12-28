@@ -48,6 +48,9 @@ export type Flash = {
   steady: string[]
 }
 
+// A file a tool touched, the tone of the touch and when it happened.
+export type Touch = { id: string; tone: Tone; at: number }
+
 export type FileTree = {
   // The layout the storing build wrote; a reader with another layout reads the tree as empty.
   shape: number
@@ -73,6 +76,12 @@ export type FileTree = {
   counts: Record<string, FileCounts>
   // The rows lit after a tool touched them, shimmering then steady; null when none are.
   flash: Flash | null
+  // The files tools touched lately, oldest first; each keeps the dim shade of its tone.
+  trace: Touch[]
+  // True hides quiet rows once a file is lit or traced; false shows every row.
+  touchedOnly: boolean
+  // Open folders that show every row while touchedOnly is true.
+  showsAll: string[]
   scroll: number | null
 }
 

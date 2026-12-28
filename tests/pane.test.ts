@@ -171,6 +171,9 @@ async function scrolledTree($: any, on: any) {
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: { ...paneProps(60), scroll: { offset: 0, bodyRows: 20 } } })
   await clock.settle()
+  // The window stories run with every row shown.
+  await ui.press({ key: 'touched' })
+  await clock.settle()
   await $.ui.scroll({ component: 'Pane', requestId: 'filetree', by: 1 } as any)
   await clock.settle()
   const ids = async () => (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string }[]).map(r => r.id)
@@ -401,6 +404,65 @@ for (const hints of ['on', 'off'] as const) {
   })
 }
 
+test('after a touch the pane shows the touched files, their folders and rows with a git letter; a click shows a folder in full, the next click closes it', { timeoutMs: 20_000 }, async ($, on) => {
+  const root = '/home/k/code'
+  const tui = `${root}/app/packages/tui`
+  const many = (n: number, ext: string) => Array.from({ length: n }, (_, i) => [`f${i}.${ext}`, 'file'] as [string, 'file'])
+  const dirs = {
+    [root]: [['app', 'dir'], ['other', 'dir'], ...many(5, 'md')],
+    [`${root}/app`]: [['packages', 'dir'], ...many(4, 'json')],
+    [`${root}/app/packages`]: [['tui', 'dir'], ['web', 'dir']],
+    [tui]: [['scripts', 'dir'], ['src', 'dir'], ...many(3, 'toml')],
+    [`${tui}/scripts`]: [['run.sh', 'file'], ...many(6, 'sh')],
+    [`${tui}/src`]: [['tiers.ts', 'file'], ...many(8, 'ts')],
+    [`${root}/other`]: [],
+    [`${root}/app/packages/web`]: [],
+  } as World['dirs']
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs, status: '', numstat: '' }, [])
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(40) })
+  await clock.settle()
+  const lines = async () =>
+    (((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { left: { text: string }[] }[]).map(r => r.left.map(s => s.text).join(''))
+  // Before the first touch every row of the root shows.
+  expect((await lines()).length).toBe(7)
+  await $.tool.call({ tool: 'Read', file_path: `${tui}/scripts/run.sh` } as any)
+  await $.tool.call({ tool: 'Edit', file_path: `${tui}/src/tiers.ts`, old_string: 'a', new_string: 'b' } as any)
+  await clock.advance(16_000)
+  await clock.settle()
+  // app and packages each show one row, an open folder, so the three folders share a row.
+  expect(await lines()).toEqual(['▾ ■ app/packages/tui ⋯', '  ▾ ■ scripts ⋯', '      · run.sh', '  ▾ ■ src ⋯', '      · tiers.ts'])
+  const shown = await texts(ui)
+  expect(shown).toContain('"text":"run.sh","color":"#a874d6"')
+  expect(shown).toContain('"text":"tiers.ts","color":"#d29267"')
+  await ui.post({ press: `${tui}/scripts` }, { in: 'rows' })
+  await clock.settle()
+  expect((await lines()).slice(1, 9)).toEqual(['  ▾ ■ scripts', '      · f0.sh', '      · f1.sh', '      · f2.sh', '      · f3.sh', '      · f4.sh', '      · f5.sh', '      · run.sh'])
+  await ui.post({ press: `${tui}/scripts` }, { in: 'rows' })
+  await clock.settle()
+  expect((await lines()).slice(1, 3)).toEqual(['  ▸ ■ scripts', '  ▾ ■ src ⋯'])
+  // Each press on the joined row shows the rows of the deepest folder of the row that hides some.
+  await ui.post({ press: tui }, { in: 'rows' })
+  await clock.settle()
+  expect(await lines()).toEqual(['▾ ■ app/packages/tui ⋯', '  ▸ ■ scripts', '  ▾ ■ src ⋯', '      · tiers.ts', '    · f0.toml', '    · f1.toml', '    · f2.toml'])
+  await ui.post({ press: tui }, { in: 'rows' })
+  await clock.settle()
+  expect((await lines()).slice(0, 3)).toEqual(['▾ ■ app/packages ⋯', '  ▾ ■ tui', '    ▸ ■ scripts'])
+  expect(await lines()).toContain('  ▸ ■ web')
+  await ui.press({ key: 'touched' })
+  await clock.settle()
+  expect((await lines()).length).toBe(7 + 5 + 2 + 5 + 9)
+  expect(await texts(ui)).toContain('"text":"tiers.ts","color":"#d29267"')
+  // Ten minutes after the last touch the trace is empty, and every row shows again.
+  await ui.press({ key: 'touched' })
+  await clock.advance(600_000)
+  await clock.settle()
+  expect((await lines()).length).toBe(7 + 5 + 2 + 5 + 9)
+  expect(await texts(ui)).not.toContain('"text":"tiers.ts","color":"#d29267"')
+  await ui.unmount()
+})
+
 test('a narrow pane: rows that share a folder below the root start at the left edge under a line that names the folder; the desktop app indents from the root', { timeoutMs: 20_000 }, async ($, on) => {
   const root = '/home/k/code'
   const src = `${root}/app/packages/tui/src`
@@ -415,6 +477,7 @@ test('a narrow pane: rows that share a folder below the root start at the left e
   const rowsOf = async (pane: any) => ((await pane.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props.rows as { id: string; left: { text: string }[] }[]
   expect(JSON.stringify(await ui.drawn())).not.toContain('packages/tui/src/')
   expect((await rowsOf(ui)).length).toBe(1)
+  await ui.press({ key: 'touched' })
   await $.tool.call({ tool: 'Read', file_path: `${src}/f20.ts` } as any)
   await clock.advance(16_000)
   await clock.settle()
@@ -428,7 +491,8 @@ test('a narrow pane: rows that share a folder below the root start at the left e
   const desktop = await $.ui.mount({ plugin: 'filetree', surface: 'desktop', component: 'Pane', requestId: 'filetree', props })
   await clock.settle()
   expect(JSON.stringify(await desktop.drawn())).not.toContain('"app/packages/tui/src/"')
-  expect((await rowsOf(desktop)).find(r => r.id === `${src}/f20.ts`)?.left[0]?.text).toBe(' '.repeat(8))
+  // The four folders above the file share one row, so the file sits one level in.
+  expect((await rowsOf(desktop)).find(r => r.id === `${src}/f20.ts`)?.left[0]?.text).toBe('  ')
   await desktop.unmount()
 })
 

@@ -26,12 +26,28 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 | Header (whole repo) | Yellow | `M:N` modified files |
 | Header (whole repo) | Red | `D:N` deleted files |
 
-- A row shimmers when Claude reads, searches or writes it, then holds its color.
-- The newest activity is bright and bold. Older activity still on screen is dim.
+- A row shimmers when Claude reads, searches or writes it, then holds its color for 12 seconds.
+- After that the file keeps a dim shade of the color for 10 minutes. The tree keeps the 40 files touched last. A file that Claude wrote keeps orange when Claude reads it again.
 - A folder takes one git letter for the files inside it: the first of `U`, `?`, `M`, `A`, `D`, `T`, `R`, `C` that any file inside has.
 - A closed folder shows its letter and its `+N -N`. An open folder shows neither, because its files show their own.
 - The header shows the branch, its upstream, and `↑N` and `↓N` for commits ahead and behind.
 - In a terminal, when every row on screen is inside one folder, the rows start at the left edge and a grey line above them names that folder.
+
+## Touched rows
+
+While a file is lit or keeps its dim shade, the tree shows touched rows only. With no such file, the tree shows every row.
+
+| Row | Shown in the touched view |
+|---|---|
+| A file that Claude touched, and each folder above it | Yes |
+| A row with a git status letter | Yes |
+| The cursor row, the selected file, and each folder above them | Yes |
+| A folder that you opened with a click, and each folder above it | Yes |
+| Any other row | No |
+
+- A folder that hides rows ends in a grey `⋯`.
+- Folders that each show one open folder share a row, named with the path, such as `app/packages/tui`. A path too long for the pane keeps the start of its first folder and its whole last folder, such as `tail-cl…/tui`.
+- The filter button in the header switches between touched rows and every row. Files keep their colors in both views.
 
 ## Right column
 
@@ -53,15 +69,18 @@ All settings are in `/config` under filetree.
 
 | Input | Action |
 |---|---|
-| Click | Selects a file, or opens and closes a folder |
+| Click on a file | Selects the file |
+| Click on a closed folder | Opens the folder with every row shown |
+| Click on an open folder that ends in `⋯` | Shows the hidden rows. On a row of several folders, each click shows the rows of one folder, the deepest first |
+| Click on any other open folder | Closes the folder |
+| Enter or Space | Does what a click does |
 | `↑` `↓` or `k` `j` | Move the cursor |
 | `→` `←` or `l` `h` | Open or close a folder |
-| Enter or Space | Selects a file, or opens and closes a folder |
 | `y`, `Y` | Copies the path from the tree's folder, or the full path |
 | Right-click, Shift-right-click | Copies the row's path from the tree's folder, or the full path |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 
-Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, collapse all. Hover a button to see what it does.
+Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, touched rows or every row, collapse all. Hover a button to see what it does.
 
 An `@path` in a prompt opens the tree at that file.
 

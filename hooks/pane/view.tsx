@@ -78,10 +78,14 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !input.follow, hint: 'follow the cwd' },
     { id: 'refresh', label: unicode ? '↻' : '\u{f0450}', dim: true, hint: 'reload tree and git' },
     { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
+    { id: 'touched', label: unicode ? '⋯' : '\u{f0232}', dim: !t.touchedOnly, hint: t.touchedOnly ? 'show all rows' : 'show touched rows' },
     { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
     ...(t.selected ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{f0777}', dim: false, hint: 'clear selection' }] : []),
   ]
-  const header = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
+  const title = t.top ? [t.top.split('/').pop() ?? t.top, t.prefix.replace(/\/$/, '')].filter(Boolean).join('/') : t.root.split('/').pop() || t.root
+  // The title keeps its end in the columns the buttons leave.
+  const titleRoom = Math.max(4, input.bodyColumns - buttons.length * (input.surface === 'desktop' ? 3 : 2) - 1)
+  const header = title.length > titleRoom ? `…${title.slice(1 - titleRoom)}` : title
 
   const specs = rowModel({ ...ctx, leftDepth: edge.leftDepth }, rows.length, pinned, shown, nativeScroll)
   const bar = !nativeScroll && rows.length > shown.length + pinned.length ? { ...scrollBar(specs.length, shown.length, rows.length, from, max), thumb: theme.accent, track: theme.muted } : undefined

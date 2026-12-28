@@ -194,7 +194,8 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await refresher.refresh(ioFor($))
     await watchRepo($)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
-  else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
+  else if (id === 'touched') await patch($, cur => ({ touchedOnly: !cur.touchedOnly, scroll: null }))
+  else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
 }
 
@@ -221,6 +222,7 @@ export const register: Register = (on, options) => {
       }
       const t = await get($)
       if (t.flash) await patch($, () => ({ flash: null }))
+      await flasher.expireTrace(ioFor($))
       await activityLog.interrupt(ioFor($))
       const cwd = await cwdOf($)
       if (!t.root || t.nodes.length === 0 || (rootChoice.followsCwd && t.root !== cwd)) await reset($, cwd)
