@@ -11,12 +11,6 @@ function prunedNames(root: string, home: string): string[] {
   return broad(root, home) ? [...PRUNE, ...HOME_PRUNE] : PRUNE
 }
 
-// Whether a find from root skips dir: dir, root or a folder between them has a pruned name.
-export function prunedUnder(root: string, home: string, dir: string): boolean {
-  const names = prunedNames(root, home)
-  return dir.split('/').slice(Math.max(0, root.split('/').length - 1)).some(name => names.includes(name))
-}
-
 // The find arguments that skip the pruned folders under root and the ignored paths.
 export function pruneArgs(root: string, home: string, ignored: string[] = []): string[] {
   const names = prunedNames(root, home)

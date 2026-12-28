@@ -123,9 +123,9 @@ export function createRefresher() {
         staged[path] = c.added
         delete diff[path]
       }
-      const fresh = t.column === 'diff' ? await countNewLines(io, Object.keys(files).filter(p => files[p] === 'new' && !(p in staged)), counted) : null
-      counted = fresh?.seen ?? new Map()
-      const newLines = fresh ? rollUp(Object.fromEntries(Object.entries({ ...staged, ...fresh.lines }).map(([p, n]) => [p, { added: n, removed: 0 }])), root) : {}
+      const fresh = await countNewLines(io, Object.keys(files).filter(p => files[p] === 'new' && !(p in staged)), counted)
+      counted = fresh.seen
+      const newLines = rollUp(Object.fromEntries(Object.entries({ ...staged, ...fresh.lines }).map(([p, n]) => [p, { added: n, removed: 0 }])), root)
       changes = { root, files }
       await io.tree.patch(cur =>
         cur.root === root

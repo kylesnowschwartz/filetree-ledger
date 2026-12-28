@@ -16,8 +16,6 @@ export type World = {
   tool?: (e: any) => unknown
   find?: string
   theme?: { toml: string; mtimeMs: number }
-  du?: Record<string, string>
-  duDelays?: number[]
   links?: string[]
   files?: Record<string, string>
   mtimes?: Record<string, number>
@@ -98,11 +96,6 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     const exit = w.exits?.[argv[0] ?? '']
     if (exit) return { value: { exitCode: exit[0], stdout: '', stderr: exit[1], isStdoutTruncated: false, isStderrTruncated: false } }
     if (argv[0] === 'find' && w.find !== undefined) return ok(w.find)
-    if (argv[0] === 'du') {
-      const delay = w.duDelays?.shift()
-      if (delay) await clock.sleep(delay)
-      return ok(w.du?.[argv.at(-1) ?? ''] ?? '')
-    }
     if (argv[0] === 'uname') return ok(w.os === 'darwin' ? 'Darwin\n' : 'Linux\n')
     if (argv[0] === 'sh') return ok('missing\n')
     if (argv[0] === 'git') {
@@ -135,7 +128,6 @@ export async function texts(ui: any): Promise<string> {
   return JSON.stringify(await ui.drawn()) + rows
 }
 
-export const STAMP = /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/
 export const NERD = /[\u{e000}-\u{f8ff}\u{f0000}-\u{fffff}]/u
 
 export const shimmer = (name: string, tone: string) => `"text":${JSON.stringify(name)},"shimmer":"${tone}"`

@@ -35,11 +35,7 @@ Every color, setting and key of the filetree pane. The [README](../README.md) co
 
 ## Right column
 
-| Mode | Shows |
-|---|---|
-| Line changes (default) | `+N -N` against HEAD for changed files and closed folders. A new file shows its line count. Unchanged rows show nothing |
-| Dates or ages | Last modified. Ages read `now`, `12m`, `3h`, `5d`, then the day (`Oct 9`) past a week and the year past a year |
-| Sizes | Files in bytes. Folders as disk usage, worked out in the background for the rows on screen |
+The right column shows `+N -N` against HEAD for changed files and closed folders. A new file shows its line count. Unchanged rows show nothing.
 
 ## Settings
 
@@ -50,7 +46,6 @@ All settings are in `/config` under filetree.
 | Claude activity | `reads and writes`, `writes`, `reads`, `none` | Sets which activity colors rows. Git status, line counts and the bottom line always show |
 | Follow Claude | `on`, `off` | `on` scrolls the tree to what Claude reads, writes or commits. `off` keeps the view where you put it |
 | Open at start | `on`, `off` | `on` opens the pane when a session starts. `off` keeps it closed until you run `/filetree` |
-| Right column | `diff`, `date`, `age`, `size` | Sets what the right column shows when a session starts |
 | Hints | `on`, `off` | `on` shows a line under the header outside a git repo that says git status starts after `git init` |
 | Glyphs | `auto`, `nerd`, `plain` | `auto` uses Nerd Font icons when the machine has a Nerd Font. On Windows and in the desktop app it uses plain Unicode. `nerd` or `plain` forces one |
 
@@ -65,7 +60,7 @@ All settings are in `/config` under filetree.
 | `y`, `Y` | Copies the path from the tree's folder, or the full path |
 | Page Up, Page Down, Home, End | Move ten rows, or to either end |
 
-Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, right column, collapse all. Hover a button to see what it does.
+Header buttons, left to right: parent folder, follow the working directory, reload, show hidden files, collapse all. Hover a button to see what it does.
 
 An `@path` in a prompt opens the tree at that file.
 

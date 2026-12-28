@@ -6,17 +6,9 @@ import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
 import { inside, relative } from '../paths/posix'
 import type { RowsProps } from '../rows'
-import { BRANCH_ROW, nextColumn, type Row, visibleRows } from '../tree/model'
+import { BRANCH_ROW, type Row, visibleRows } from '../tree/model'
 import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, leftEdge, rowContext, rowModel } from './row-model'
 import { placeRows, roomFor, scrollBar, type View } from './viewport'
-
-// The column button's icon for the mode the right column is in: Octicons diff, Material Design
-// clock outline and harddisk.
-const COLUMN_ICON = {
-  diff: { plain: '±', nerd: '\u{f440}' },
-  time: { plain: '◷', nerd: '\u{f0150}' },
-  size: { plain: 'Σ', nerd: '\u{f02ca}' },
-} as const
 
 export type PaneInput = {
   t: FileTree
@@ -31,7 +23,6 @@ export type PaneInput = {
   followClaude: boolean
   follow: boolean
   showHints: boolean
-  showAge: boolean
   pointer: boolean
   shortPath: (path: string) => string
   // The surface modules are named in the hooks module, so it draws them.
@@ -39,13 +30,9 @@ export type PaneInput = {
   rows: (props: RowsProps) => RenderElement
   onSearch: (query: string) => void
   onJump: (query: string) => void
-  // Hands over the shown folders; the sizer measures those with no size or a stale one.
-  wantSizes: (dirs: string[]) => void
   onPlaced: (view: View) => void
 }
 
-// What the pane draws beyond the tree: the clock and the git activity for the footer.
-export type PaneContent = { now: number; live: Activity[] }
 
 function faint(hex: string): string {
   const v = parseInt(hex.slice(1), 16)
@@ -53,7 +40,7 @@ function faint(hex: string): string {
   return `#${[16, 8, 0].map(x => ch(x).toString(16).padStart(2, '0')).join('')}`
 }
 
-export function renderPane(el: Elements['terminal'] | Elements['desktop'], input: PaneInput, content: PaneContent) {
+export function renderPane(el: Elements['terminal'] | Elements['desktop'], input: PaneInput, live: Activity[]) {
   const { Box, Text, Button, Input } = el
   const { t, theme, unicode, nativeScroll, followClaude, showHints, pointer, shortPath, button } = input
   // What the hovered header button does, left of the buttons, when it fits beside a title that
@@ -64,9 +51,8 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
     const room = input.bodyColumns - title - buttons.length * (input.surface === 'desktop' ? 3 : 2) - 2
     return text.length <= room ? <Text color={theme.muted}>{`${text} `}</Text> : null
   }
-  const { now, live } = content
   const latest = [...live].reverse().find(a => a.state === 'running') ?? live[live.length - 1]
-  const ctx = rowContext(t, { theme, unicode, width: Math.max(24, input.bodyColumns), now, showAge: input.showAge })
+  const ctx = rowContext(t, { theme, unicode, width: Math.max(24, input.bodyColumns) })
   const { bright, dimmed } = ctx
   const rows = visibleRows(t)
   const fixed = 2 + (t.top ? (t.branch ? 1 : 0) : showHints ? 1 : 0) + (t.selected || latest ? 1 : 0)
@@ -87,16 +73,13 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   }
   const { from, max, pinned, shown } = placed
   input.onPlaced({ from, max })
-  if (t.column === 'size') input.wantSizes([...pinned, ...shown].filter(r => r.node.kind === 'dir').map(r => r.node.id))
   const totals: LineCounts = (t.top ? t.diff[t.root] : undefined) ?? { added: 0, removed: 0 }
   const rootCounts = t.top ? countSegs(t.counts[t.root], theme) : []
-  const columnName = { time: input.showAge ? 'ages' : 'dates', size: 'sizes', diff: 'line changes' }
   const buttons = [
     { id: 'up', label: unicode ? '↑' : '\u{f005d}', dim: true, hint: 'parent folder' },
     { id: 'cwd', label: unicode ? '⌂' : '\u{f02dc}', dim: !input.follow, hint: 'follow the cwd' },
     { id: 'refresh', label: unicode ? '↻' : '\u{f0450}', dim: true, hint: 'reload tree and git' },
     { id: 'hidden', label: unicode ? (t.showHidden ? '◉' : '○') : t.showHidden ? '\u{f0208}' : '\u{f0209}', dim: !t.showHidden, hint: t.showHidden ? 'hide hidden files' : 'show hidden files' },
-    { id: 'size', label: COLUMN_ICON[t.column][unicode ? 'plain' : 'nerd'], dim: false, hint: `${columnName[t.column]} · show ${columnName[nextColumn(t.column)]}` },
     { id: 'collapse', label: unicode ? '⊟' : '\u{eac5}', dim: true, hint: 'collapse all' },
     ...(t.selected ? [{ id: 'unselect', label: unicode ? '⊘' : '\u{f0777}', dim: false, hint: 'clear selection' }] : []),
   ]

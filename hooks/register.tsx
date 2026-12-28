@@ -6,7 +6,6 @@ import { FONT_SCRIPT } from './glyphs/font'
 import { createFlasher } from './flash/flash'
 import { createActivityLog, storedActivities } from './activity/log'
 import { createScanner } from './scan/scan'
-import { createSizer } from './sizes/sizes'
 import { createSearcher, SEARCH_REVEAL_LIMIT } from './search/search'
 import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
 import { createHost } from './host/host'
@@ -20,8 +19,7 @@ import { createRefresher, detectRepo } from './repo/repo'
 import { createGitWatch } from './repo/watch'
 import { createSyncer } from './sync/sync'
 import { createRootChoice } from './tree/root'
-import { createAgeTick } from './pane/age-tick'
-import { dropBelow, emptyTree, nextColumn, storedTree } from './tree/model'
+import { dropBelow, emptyTree, storedTree } from './tree/model'
 import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
@@ -33,7 +31,6 @@ const PANE = 'filetree'
 let settings: Settings = readSettings(undefined)
 const host = createHost()
 const rootChoice = createRootChoice()
-const ageTick = createAgeTick()
 const lister = createLister()
 const refresher = createRefresher()
 const viewport = createViewport()
@@ -43,7 +40,6 @@ const flasher = createFlasher(
   () => settings.followClaude,
 )
 const activityLog = createActivityLog()
-const sizer = createSizer()
 const searcher = createSearcher({ lister, host })
 const syncer = createSyncer({ lister, refresher, searcher })
 const gitWatch = createGitWatch({ syncer })
@@ -54,7 +50,6 @@ const scanner = createScanner({
   refresher,
   flasher,
   host,
-  sizer,
   searcher,
   shows: () => ({ reads: settings.showReads, writes: settings.showWrites }),
   activityLog,
@@ -78,11 +73,11 @@ async function cwdOf($: EngineInterface): Promise<string> {
 }
 
 async function get($: EngineInterface): Promise<FileTree> {
-  return storedTree((await $.state.get(TREE)).value, settings.columnDefault)
+  return storedTree((await $.state.get(TREE)).value)
 }
 
 async function put($: EngineInterface, fn: (t: FileTree) => FileTree): Promise<void> {
-  await update($, TREE, cur => fn(storedTree(cur, settings.columnDefault)))
+  await update($, TREE, cur => fn(storedTree(cur)))
 }
 
 function patch($: EngineInterface, fn: (t: FileTree) => Partial<FileTree>) {
@@ -125,8 +120,7 @@ async function reset($: EngineInterface, root: string, focus = false): Promise<v
   flasher.stop()
   rootChoice.last = root
   searcher.forget()
-  sizer.cancel()
-  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden, column: prev.root ? prev.column : settings.columnDefault }))
+  await put($, () => ({ ...emptyTree(root), showHidden: prev.showHidden }))
   const title = `Files: ${root.split('/').pop() || root}`
   if (focus) await $.ui.open({ id: PANE, title, focus: true })
   else if (rootChoice.docks) await $.ui.open({ id: PANE, title })
@@ -210,17 +204,13 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await reset($, await cwdOf($))
   } else if (id === 'refresh') {
     searcher.forget()
-    await sizer.stale(ioFor($))
     await lister.loadDirs(ioFor($), [t.root, ...t.expanded])
     await detectRepo(ioFor($))
     await refresher.refresh(ioFor($))
     await watchRepo($)
     if (t.query.trim()) await searcher.search(ioFor($), t.query)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
-  else if (id === 'size') {
-    await patch($, cur => ({ column: nextColumn(cur.column) }))
-    if ((await get($)).column === 'diff') await refresher.refresh(ioFor($))
-  } else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
+  else if (id === 'collapse') await patch($, cur => ({ expanded: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
   else if (id === 'unselect') await patch($, () => ({ selected: '' }))
 }
 
@@ -247,7 +237,6 @@ export const register: Register = (on, options) => {
       }
       await themeWatcher.load(ioFor($))
       themeWatcher.watch(ioFor($))
-      ageTick.restart(ioFor($), settings.showAge)
       const t = await get($)
       if (t.flash) await patch($, () => ({ flash: null }))
       await activityLog.interrupt(ioFor($))
@@ -404,19 +393,16 @@ export const register: Register = (on, options) => {
       followClaude: settings.followClaude,
       follow: rootChoice.followsCwd,
       showHints: settings.showHints,
-      showAge: settings.showAge,
       pointer: host.pointer,
       shortPath,
       button: b => <Client key={`button-${b.id}`} module="./button.tsx" props={{ id: b.id, label: b.label, dim: b.dim } satisfies ButtonProps} />,
       rows: props => <Client key="rows" module="./rows.tsx" props={props} />,
       onSearch: v => void searcher.search(ioFor($), v),
       onJump: v => void searcher.jump(ioFor($), v),
-      wantSizes: dirs => sizer.want(ioFor($), dirs, t.dirSizes),
       onPlaced: placed => {
         viewport.view = placed
       },
     }
-    const now = await $.clock.now()
-    return renderPane(el, input, { now, live: await activityLog.live(ioFor($), now) })
+    return renderPane(el, input, await activityLog.live(ioFor($), await $.clock.now()))
   })
 }

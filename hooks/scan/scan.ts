@@ -5,15 +5,14 @@ import type { createActivityLog } from '../activity/log'
 import { EDIT_TOOL, editedFile, editResultOf, isStaged } from '../edits/result'
 import type { createFlasher } from '../flash/flash'
 import type { Io } from '../io'
-import { dirname, inside, join, posix, relative, rootOfDisk, underAny } from '../paths/posix'
+import { dirname, inside, join, posix, rootOfDisk, underAny } from '../paths/posix'
 import type { Change } from '../repo/parse'
 import { type createRefresher, detectRepo, gitPaths, headOf } from '../repo/repo'
 import { type GitAction, gitActions } from '../shell/git-actions'
 import { readOnly, readTargets } from '../shell/reads'
-import { pruneArgs, prunedUnder } from '../paths/prune'
+import { pruneArgs } from '../paths/prune'
 import type { createSearcher } from '../search/search'
 import type { Host } from '../host/host'
-import type { createSizer } from '../sizes/sizes'
 import type { createLister } from '../tree/listing'
 import { BRANCH_ROW, openDirs } from '../tree/model'
 import { failAll, outcomes, type Pending, proven } from './outcomes'
@@ -32,7 +31,6 @@ export type ScanDeps = {
   flasher: ReturnType<typeof createFlasher>
   activityLog: ReturnType<typeof createActivityLog>
   host: Host
-  sizer: ReturnType<typeof createSizer>
   searcher: ReturnType<typeof createSearcher>
   shows: () => { reads: boolean; writes: boolean }
   follows: () => boolean
@@ -113,10 +111,6 @@ export function createScanner(deps: ScanDeps) {
     const listed = await lister.loadDirs(io, dirs)
     if (!fresh.top && since.os === 'win32')
       for (const kids of listed.values()) for (const n of kids) if (n.mtime > since.ms && hits.length < FIND_LIMIT) hits.push(n.id)
-    // Sizes go stale above each change, and in and above the folders the scan does not look into.
-    const deep = (dir: string) => !fresh.top && since.os !== 'win32' && relative(root, dir).split('/').length >= NO_REPO_DEPTH
-    const blind = (dir: string) => prunedUnder(root, deps.host.home, dir) || underAny(dir, ignored, root) || deep(dir)
-    await deps.sizer.stale(io, [...found.hits, ...hits, ...found.gone].filter(p => inside(root, p)), blind)
     await io.tree.patch(cur => {
       const ids = new Set(cur.nodes.map(n => n.id))
       return { expanded: cur.expanded.filter(id => ids.has(id)) }
@@ -217,7 +211,6 @@ export function createScanner(deps: ScanDeps) {
     if (within.length === 0) return
     if (tone !== 'purple') {
       deps.searcher.forget()
-      await deps.sizer.stale(io, within)
       await lister.revealPaths(io, within.map(dirname))
       await lister.loadDirs(io, [...new Set(within.map(dirname))].filter(d => inside(t.root, d)))
       await refresher.refresh(io)

@@ -3,7 +3,7 @@ import { TONES } from '../flash/tones'
 import { CHEVRON_CLOSED, CHEVRON_OPEN, fileIcon, GIT_COLOR } from '../glyphs/icons'
 import { dirname, inside, underAny } from '../paths/posix'
 import type { RowSpec, Seg } from '../rows'
-import { age, BRANCH_ROW, formatSize, type Row, stamp } from '../tree/model'
+import { BRANCH_ROW, type Row } from '../tree/model'
 
 const ROWS_BUDGET = 80_000
 export const ADD_COLOR = '#98c379'
@@ -15,8 +15,6 @@ export type RowContext = {
   theme: Theme
   unicode: boolean
   width: number
-  now: number
-  showAge: boolean
   // The depth of the rows that draw with no indent.
   leftDepth: number
   bright: Set<string>
@@ -26,7 +24,7 @@ export type RowContext = {
   untracked: Set<string>
 }
 
-export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'unicode' | 'width' | 'now' | 'showAge'>): RowContext {
+export function rowContext(t: FileTree, o: Pick<RowContext, 'theme' | 'unicode' | 'width'>): RowContext {
   return {
     t,
     ...o,
@@ -60,7 +58,7 @@ export function countSegs(c: FileCounts | undefined, theme: Theme): Seg[] {
 }
 
 export function rowSpec(r: Row, ctx: RowContext): RowSpec {
-  const { t, theme, unicode, width, now, showAge, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
+  const { t, theme, unicode, width, leftDepth, bright, dimmed, steady, ignored, untracked } = ctx
   const n = r.node
   const own = t.git[n.id]
   const status = own ?? (underAny(dirname(n.id), untracked, t.root) ? '?' : undefined)
@@ -76,17 +74,13 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
   const tone = t.flash?.tones[n.id] ?? 'orange'
   const iconColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : n.kind === 'dir' ? theme.accent : theme.muted))
   const nameColor = isIgnored ? theme.muted : (gitColor ?? (n.hidden ? theme.muted : theme.fg || undefined))
-  const fresh = shut && t.column === 'diff' ? (t.newLines[n.id] ?? 0) : 0
+  const fresh = shut ? (t.newLines[n.id] ?? 0) : 0
   const changed = shut ? t.diff[n.id] : undefined
   const loc = fresh ? { added: (changed?.added ?? 0) + fresh, removed: changed?.removed ?? 0 } : changed
-  const size = () =>
-    n.kind === 'dir' ? (n.id in t.dirSizes ? formatSize(t.dirSizes[n.id] ?? -1) : '…') : n.kind === 'file' || (n.kind === 'link' && n.size > 0) ? formatSize(n.size) : ''
-  const time = () => (loc || n.kind !== 'file' ? '' : showAge ? age(n.mtime, now) : stamp(n.mtime))
-  const meta = t.column === 'size' ? size() : t.column === 'time' ? time() : ''
   const locText = loc ? `${loc.added ? ` +${loc.added}` : ''}${loc.removed ? ` -${loc.removed}` : ''}` : ''
   const badge = letter ? ` ${letter}` : isIgnored ? (unicode ? ' ⊘' : ' \u{f05e}') : '  '
   const indent = Math.max(0, r.depth - leftDepth) * 2
-  const cols = Math.max(4, width - indent - 6 - (meta ? meta.length + 1 : 0) - locText.length - badge.length)
+  const cols = Math.max(4, width - indent - 6 - locText.length - badge.length)
   const name = n.name.length > cols ? n.name.slice(0, cols - 1) + '…' : n.name
   const caret = n.kind === 'dir' ? (unicode ? (r.open ? '▾' : '▸') : r.open ? CHEVRON_OPEN : CHEVRON_CLOSED) + ' ' : '  '
   const isRepo = n.kind === 'dir' && n.id === t.top
@@ -105,7 +99,6 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
         : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
   ]
   const right: Seg[] = []
-  if (meta) right.push({ text: ` ${meta}`, color: theme.muted })
   if (loc && loc.added > 0) right.push({ text: ` +${loc.added}`, color: ADD_COLOR })
   if (loc && loc.removed > 0) right.push({ text: ` -${loc.removed}`, color: DEL_COLOR })
   if (badge) right.push({ text: badge, color: colorOf(letter) ?? theme.muted, bold: true })

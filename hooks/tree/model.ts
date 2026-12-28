@@ -1,4 +1,4 @@
-import type { Column, FileNode, FileTree } from '../../types'
+import type { FileNode, FileTree } from '../../types'
 import { ancestorsOf, dirname, inside, join, relative } from '../paths/posix'
 
 export type Entry = { name: string; kind: 'file' | 'dir' | 'other'; mtimeMs: number; size: number; isLink: boolean }
@@ -8,7 +8,7 @@ export type Row = { node: FileNode; depth: number; open: boolean }
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 6
+export const TREE_SHAPE = 7
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -22,8 +22,6 @@ export function emptyTree(root: string): FileTree {
     selected: '',
     query: '',
     showHidden: true,
-    column: 'diff',
-    dirSizes: {},
     git: {},
     folderStatus: {},
     diff: {},
@@ -40,25 +38,14 @@ export function emptyTree(root: string): FileTree {
 }
 
 // The tree a stored value holds, with any missing key filled in. A tree of another layout reads
-// as an empty tree on its root that keeps the person's view choices: hidden files where that is a
-// boolean, and the size column where its showSize is true; else hidden files show and the column
-// is columnDefault.
-export function storedTree(value: FileTree | undefined, columnDefault: Column): FileTree {
+// as an empty tree on its root that keeps the person's choice to hide hidden files, where that is
+// a boolean.
+export function storedTree(value: FileTree | undefined): FileTree {
   if (value && value.shape !== TREE_SHAPE) {
     const fresh = emptyTree(typeof value.root === 'string' ? value.root : '')
-    const older = value as FileTree & { showSize?: unknown }
-    return {
-      ...fresh,
-      showHidden: typeof value.showHidden === 'boolean' ? value.showHidden : fresh.showHidden,
-      column: older.showSize === true ? 'size' : columnDefault,
-    }
+    return { ...fresh, showHidden: typeof value.showHidden === 'boolean' ? value.showHidden : fresh.showHidden }
   }
   return { ...emptyTree(''), ...value }
-}
-
-// The column the size button switches to: dates or ages, then sizes, then line changes.
-export function nextColumn(c: Column): Column {
-  return c === 'time' ? 'size' : c === 'size' ? 'diff' : 'time'
 }
 
 export function openDirs(t: FileTree): string[] {
@@ -142,37 +129,4 @@ export function visibleRows(t: FileTree): Row[] {
   }
   walk(t.root, 0)
   return rows
-}
-
-export function stamp(ms: number): string {
-  if (!ms) return ''
-  const d = new Date(ms)
-  const p = (v: number) => String(v).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-export function age(ms: number, now: number): string {
-  if (!ms) return ''
-  const s = (now - ms) / 1000
-  if (s < 60 && s > -60) return 'now'
-  if (s > 0 && s < 3600) return `${Math.floor(s / 60)}m`
-  if (s > 0 && s < 86_400) return `${Math.floor(s / 3600)}h`
-  if (s > 0 && s < 7 * 86_400) return `${Math.floor(s / 86_400)}d`
-  const d = new Date(ms)
-  return Math.abs(s) < 365 * 86_400 ? `${MONTHS[d.getMonth()]} ${d.getDate()}` : String(d.getFullYear())
-}
-
-export function formatSize(bytes: number): string {
-  if (bytes < 0) return '?'
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['K', 'M', 'G', 'T']
-  let v = bytes / 1024
-  let i = 0
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v < 100 ? v.toFixed(1) : Math.round(v)} ${units[i]}`
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { emptyTree } from '../hooks/tree/model'
-import { paneProps, type Ran, STAMP, storedEarlier, texts, world } from './world'
+import { paneProps, type Ran, storedEarlier, texts, world } from './world'
 
 const ROOT = '/home/k/proj'
 const ghost = { id: `${ROOT}/ghost.ts`, parent: ROOT, name: 'ghost.ts', kind: 'file', hidden: false, mtime: 0, size: 0, loaded: false }
@@ -49,8 +49,7 @@ test('a tree stored with a flash that has no steady rows reads as empty', { time
 })
 
 test('a tree stored with the size column as a boolean reads as empty', { timeoutMs: 20_000 }, async ($, on) => {
-  const { column: _, ...rest } = emptyTree(ROOT)
-  const shown = await shownAfterStart($, on, { ...rest, shape: 4, nodes: [ghost], showSize: false })
+  const shown = await shownAfterStart($, on, { ...emptyTree(ROOT), shape: 4, nodes: [ghost], showSize: false })
   expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
   expect(shown).not.toContain('ghost.ts')
 })
@@ -61,23 +60,15 @@ const olderWith = (choices: Record<string, unknown>) => {
   return { ...rest, shape: 2, nodes: [ghost], flash: [], flashDim: [], flashOn: false, flashTones: {}, ...choices }
 }
 
-test('a tree of an older layout keeps the size column the person chose', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
-  const shown = await shownAfterStart($, on, olderWith({ showSize: true }))
-  expect(shown).not.toContain('ghost.ts')
-  expect(shown).toContain('"text":" 1 B"')
-  expect(shown).not.toMatch(STAMP)
-})
-
 test('a tree of an older layout keeps hidden files hidden when the person hid them', { timeoutMs: 20_000 }, async ($, on) => {
   const shown = await shownAfterStart($, on, olderWith({ showHidden: false }))
   expect(shown).toContain(`"id":"${ROOT}/a.ts"`)
   expect(shown).not.toContain('.env')
 })
 
-test('view choices of the wrong type in an older layout fall back to the defaults', { timeoutMs: 20_000, options: { column: 'size' } }, async ($, on) => {
-  const shown = await shownAfterStart($, on, olderWith({ showHidden: 'no', showSize: 'yes' }))
+test('a view choice of the wrong type in an older layout falls back to the default', { timeoutMs: 20_000 }, async ($, on) => {
+  const shown = await shownAfterStart($, on, olderWith({ showHidden: 'no' }))
   expect(shown).toContain(`"id":"${ROOT}/.env"`)
-  expect(shown).toContain('"text":" 1 B"')
 })
 
 const pushing = { id: 1, label: 'pushing', state: 'running', detail: '', at: 1_800_000_000_000, tone: 'teal', nerd: 'x', plain: 'x' }

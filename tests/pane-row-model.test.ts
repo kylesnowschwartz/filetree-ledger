@@ -12,8 +12,8 @@ const theme = { ...DEFAULT_THEME, fg: '#ffffff' }
 const node = (id: string, kind: FileNode['kind'] = 'file', extra: Partial<FileNode> = {}): FileNode => ({ id, parent: id.slice(0, id.lastIndexOf('/')), name: id.slice(id.lastIndexOf('/') + 1), kind, hidden: false, mtime: 0, size: 0, loaded: false, ...extra })
 const row = (n: FileNode, depth = 0, open = false): Row => ({ node: n, depth, open })
 const text = (segs: { text: string }[]) => segs.map(s => s.text).join('')
-const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { unicode?: boolean; width?: number; showAge?: boolean } = {}) =>
-  rowContext({ ...emptyTree('/r'), ...tree }, { theme, unicode: o.unicode ?? true, width: o.width ?? 60, now: 0, showAge: o.showAge ?? false })
+const context = (tree: Partial<ReturnType<typeof emptyTree>> = {}, o: { unicode?: boolean; width?: number } = {}) =>
+  rowContext({ ...emptyTree('/r'), ...tree }, { theme, unicode: o.unicode ?? true, width: o.width ?? 60 })
 
 test('focus: the cursor, or the last flashed file while following Claude, never the branch row', async () => {
   const t = { ...emptyTree('/r'), cursor: '/r/c', flash: { bright: ['/r/a', '/r/b', BRANCH_ROW], dimmed: [], tones: {}, steady: [] } }
@@ -72,7 +72,6 @@ test('a closed folder shows one letter for what is below it, coloured to match: 
 
 test('an open folder shows no letter and no line totals while its files keep theirs; a closed one shows both', async () => {
   const ctx = context({
-    column: 'diff',
     git: { '/r/src/a.ts': 'M', '/r/src/b.ts': '?', '/r/src': 'M' },
     folderStatus: { '/r/src/a.ts': 'M', '/r/src/b.ts': '?', '/r/src': '?' },
     diff: { '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src': { added: 3, removed: 1 } },
@@ -86,9 +85,6 @@ test('an open folder shows no letter and no line totals while its files keep the
   expect(open.left[3]).toMatchObject({ text: 'src', color: GIT_COLOR['?'] })
   expect(text(rowSpec(row(node('/r/src/a.ts'), 1), ctx).right)).toBe(' +3 -1 M')
   expect(text(rowSpec(row(node('/r/src/b.ts'), 1), ctx).right)).toBe(' +2 ?')
-  const sized = context({ column: 'size', dirSizes: { '/r/src': 2048 }, folderStatus: { '/r/src': 'M' }, diff: { '/r/src': { added: 3, removed: 1 } } })
-  expect(text(rowSpec(row(node('/r/src', 'dir')), sized).right)).toBe(' 2.0 K +3 -1 M')
-  expect(text(rowSpec(row(node('/r/src', 'dir'), 0, true), sized).right)).toBe(' 2.0 K  ')
 })
 
 test('a folder letter takes its share of the width, so a long folder name is cut to fit', async () => {
@@ -98,11 +94,9 @@ test('a folder letter takes its share of the width, so a long folder name is cut
   expect(spec.left[3]?.text).toBe(`${'n'.repeat(8)}…`)
 })
 
-test('a file under an untracked folder reads as untracked; size mode shows sizes and … for an unmeasured folder', async () => {
-  const ctx = context({ untrackedDirs: ['/r/new'], column: 'size', dirSizes: { '/r/sized': 2048 } })
-  expect(text(rowSpec(row(node('/r/new/a.txt', 'file', { size: 10 })), ctx).right)).toBe(' 10 B ?')
-  expect(text(rowSpec(row(node('/r/sized', 'dir')), ctx).right)).toBe(' 2.0 K  ')
-  expect(text(rowSpec(row(node('/r/later', 'dir')), ctx).right)).toBe(' …  ')
+test('a file under an untracked folder reads as untracked', async () => {
+  const ctx = context({ untrackedDirs: ['/r/new'] })
+  expect(text(rowSpec(row(node('/r/new/a.txt', 'file', { size: 10 })), ctx).right)).toBe(' ?')
 })
 
 test('a flashed row shimmers in its tone; a dimmed ancestor shimmers dim; a long name is cut to the width', async () => {
@@ -127,10 +121,8 @@ test('a lit row whose shimmer has ended holds its tone steady: solid and bold wh
   expect(rowSpec(row(node('/r/c.ts')), ctx).left[3]).toEqual({ text: 'c.ts', shimmer: 'orange', dim: false, bold: true })
 })
 
-test('line changes column: an unchanged row shows no date or size, a changed one its counts, a new file its lines, a folder the sum', async () => {
+test('the right column: an unchanged row shows nothing, a changed one its counts, a new file its lines, a folder the sum', async () => {
   const ctx = context({
-    column: 'diff',
-    dirSizes: { '/r/src': 2048 },
     diff: { '/r/src/a.ts': { added: 3, removed: 1 }, '/r/src': { added: 3, removed: 1 } },
     newLines: { '/r/src/new.ts': 7, '/r/src': 7 },
   })
@@ -140,8 +132,6 @@ test('line changes column: an unchanged row shows no date or size, a changed one
   expect(text(rowSpec(row(node('/r/src/a.ts')), ctx).right)).toBe(' +3 -1  ')
   expect(text(rowSpec(row(node('/r/src/new.ts')), ctx).right)).toBe(' +7  ')
   expect(text(rowSpec(row(node('/r/src', 'dir')), ctx).right)).toBe(' +10 -1  ')
-  const dated = context({ column: 'time', newLines: { '/r/src/new.ts': 7 } })
-  expect(text(rowSpec(row(node('/r/src/new.ts', 'file', { mtime: 1_700_000_000_000 })), dated).right)).toMatch(/^ \d{4}-\d{2}-\d{2} \d{2}:\d{2} {2}$/)
 })
 
 test('the left edge: the folder that holds every drawn row, and the depth that draws with no indent', async () => {
