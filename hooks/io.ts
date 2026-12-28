@@ -1,6 +1,6 @@
 import type { FsEntry, FsStat, ProcessRunInit, ProcessRunResult, Timer, UiCopyArgs, UiCopyResult } from 'claude-code'
 
-import type { Activity, FileTree, Theme } from '../types'
+import type { Activity, FileTree } from '../types'
 
 // What a slice may do to the world: closures the hook file builds over the engine.
 export type Io = {
@@ -37,12 +37,8 @@ export type Io = {
   // One closure per variable: the engine takes an environment variable name only as a literal.
   env: {
     TMPDIR(): Promise<string | undefined>
-    HOME(): Promise<string | undefined>
   }
   os(): Promise<'linux' | 'darwin' | 'win32'>
-  theme: {
-    set(theme: Theme): Promise<void>
-  }
   tree: {
     get(): Promise<FileTree>
     patch(fn: (t: FileTree) => Partial<FileTree>): Promise<void>

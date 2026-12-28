@@ -1,12 +1,12 @@
 import { type EngineInterface, type Register, update } from 'claude-code'
 import type { ButtonProps } from './button'
 
-import type { Activity, FileTree, Theme } from '../types'
+import type { Activity, FileTree } from '../types'
 import { FONT_SCRIPT } from './glyphs/font'
 import { createFlasher } from './flash/flash'
 import { createActivityLog, storedActivities } from './activity/log'
 import { createScanner, MATCH_REVEAL_LIMIT } from './scan/scan'
-import { createThemeWatcher, DEFAULT_THEME } from './theme/theme'
+import { DEFAULT_THEME } from './theme/theme'
 import { createHost } from './host/host'
 import { readSettings, type Settings } from './settings/settings'
 import { createViewport, keepTop, keepWindow } from './pane/viewport'
@@ -22,7 +22,6 @@ import { dropBelow, emptyTree, storedTree } from './tree/model'
 import { ancestorsOf, dirname, inside, posix, resolve, useDrives } from './paths/posix'
 
 const TREE = { plugin: 'filetree', key: 'tree' } as const
-const THEME = { plugin: 'filetree', key: 'theme' } as const
 const ACTIVITY = { plugin: 'filetree', key: 'activity' } as const
 const PANE = 'filetree'
 
@@ -41,7 +40,6 @@ const flasher = createFlasher(
 const activityLog = createActivityLog()
 const syncer = createSyncer({ lister, refresher })
 const gitWatch = createGitWatch({ syncer })
-const themeWatcher = createThemeWatcher()
 const paneInput = createPaneInput({ lister, viewport, pane: PANE })
 const scanner = createScanner({
   lister,
@@ -99,14 +97,9 @@ function ioFor($: EngineInterface): Io {
     process: { run: (argv, init) => $.process.run(argv, init) },
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn), every: (ms, fn) => $.clock.every(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
-    theme: {
-      set: async theme => {
-        await $.state.set(THEME, theme)
-      },
-    },
     ui: { toast: text => $.ui.toast(text), copy: args => $.ui.copy(args), redraw: () => $.ui.invalidate('ui.render'), shortPath },
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
-    env: { TMPDIR: () => $.env.get('TMPDIR'), HOME: () => $.env.get('HOME') },
+    env: { TMPDIR: () => $.env.get('TMPDIR') },
     os: () => osName($),
     tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
   }
@@ -140,14 +133,11 @@ async function followCwd($: EngineInterface): Promise<boolean> {
   return true
 }
 
-// Builds the tree and theme again, on the root the person chose, once per /clear: the engine
+// Builds the tree again, on the root the person chose, once per /clear: the engine
 // empties the session's values as the clear ends the old session.
 async function rebuildAfterClear($: EngineInterface): Promise<void> {
   if (!rootChoice.owesRebuild) return
   rootChoice.owesRebuild = false
-  themeWatcher.forget()
-  await themeWatcher.load(ioFor($))
-  themeWatcher.watch(ioFor($))
   await reset($, rootChoice.followsCwd || !rootChoice.last ? await cwdOf($) : rootChoice.last)
 }
 
@@ -229,8 +219,6 @@ export const register: Register = (on, options) => {
       } catch {
         host.noNerd = true
       }
-      await themeWatcher.load(ioFor($))
-      themeWatcher.watch(ioFor($))
       const t = await get($)
       if (t.flash) await patch($, () => ({ flash: null }))
       await activityLog.interrupt(ioFor($))
@@ -371,13 +359,12 @@ export const register: Register = (on, options) => {
     const t = await get($)
     // Drawing is pure, so the rebuild runs once this draw is done.
     if (rootChoice.owesRebuild && !t.root) $.clock.after(0, () => void rebuildAfterClear($).catch(() => undefined))
-    const theme: Theme = (await $.state.get(THEME)).value ?? DEFAULT_THEME
     // The desktop tab never hands the wheel or the scrollbar drag to the pane, so
     // there it draws every row and lets the engine scroll the body.
     viewport.nativeScroll = e.surface === 'desktop'
     const input: PaneInput = {
       t,
-      theme,
+      theme: DEFAULT_THEME,
       unicode,
       surface: e.surface,
       bodyColumns: e.props.bodyColumns,

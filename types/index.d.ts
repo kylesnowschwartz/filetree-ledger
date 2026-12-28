@@ -94,7 +94,6 @@ declare module 'claude-code' {
   interface PluginState {
     filetree: {
       tree: FileTree
-      theme: Theme
       activity: Activity[]
     }
   }

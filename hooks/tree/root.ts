@@ -6,7 +6,7 @@ export type RootChoice = {
   last: string
   // False while the pane stays closed until /filetree opens it.
   docks: boolean
-  // True from a /clear until the tree and theme are built again for the session it starts.
+  // True from a /clear until the tree is built again for the session it starts.
   owesRebuild: boolean
 }
 

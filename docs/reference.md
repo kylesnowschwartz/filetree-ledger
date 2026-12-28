@@ -64,8 +64,7 @@ Header buttons, left to right: parent folder, follow the working directory, relo
 
 An `@path` in a prompt opens the tree at that file.
 
-## Terminals and themes
+## Terminals
 
 - **herdr:** row clicks need herdr 0.9.1 or later. On older versions the rows ignore the mouse and the rest of the pane works.
-- **Omarchy:** the pane takes its colors and background from the current Omarchy theme and follows theme switches.
 - **SSH:** `auto` glyphs use Nerd Font icons over SSH, because the mod cannot see the fonts on your own machine.

@@ -15,7 +15,6 @@ export type World = {
   heads?: string[]
   tool?: (e: any) => unknown
   find?: string
-  theme?: { toml: string; mtimeMs: number }
   links?: string[]
   files?: Record<string, string>
   mtimes?: Record<string, number>
@@ -54,13 +53,11 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     ran.push(['toast', String(e.text ?? e.message ?? JSON.stringify(e))])
     return { value: undefined }
   })
-  const isTheme = (p: string) => p.replace(/\\/g, '/').endsWith('/.local/state/omarchy/current/theme/colors.toml')
   const norm = (p: string) => p.replace(/\\/g, '/').replace(/^.*?(?=[A-Za-z]:\/)/, '')
   on('fs.read', (_$: any, e: any) => {
-    if (w.theme && isTheme(e.path)) return { value: w.theme.toml }
     const file = norm(e.path).replace(/^[A-Za-z]:/, '')
     if (w.files && file in w.files) return { value: w.files[file] }
-    throw new Error('no theme file')
+    throw new Error(`ENOENT ${e.path}`)
   })
   const dirOf = (p: string) => w.dirs[p] ?? w.dirs[p.replace(/^[A-Za-z]:/, '')]
   on('fs.list', async (_$: any, e: any) => {
@@ -75,11 +72,6 @@ export function world(on: any, w: World, ran: Ran, observed: Observed = {}) {
     return { value }
   })
   on('fs.stat', (_$: any, e: any) => {
-    if (isTheme(e.path)) {
-      ran.push(['theme-stat'])
-      if (!w.theme) throw new Error(`ENOENT ${e.path}`)
-      return { value: { kind: 'file', size: w.theme.toml.length, mtimeMs: w.theme.mtimeMs, isLink: false } }
-    }
     const p = norm(e.path)
     const parent = p.slice(0, p.lastIndexOf('/')) || '/'
     const name = p.slice(p.lastIndexOf('/') + 1)
@@ -163,7 +155,7 @@ export function clearsState(on: any): { empty(): void; writes: string[] } {
   })
   return {
     empty() {
-      for (const key of ['tree', 'theme', 'activity']) emptied.add(key)
+      for (const key of ['tree', 'activity']) emptied.add(key)
       writes.length = 0
     },
     writes,

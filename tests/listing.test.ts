@@ -5,11 +5,10 @@ import { clearsState, fullscreen, paneProps, type Ran, texts, type World, world 
 
 const cleared = { reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } } as any
 
-test('after /clear the tree and theme rebuild, a pinned folder stays, and later draws do not rebuild again', { timeoutMs: 20_000 }, async ($, on) => {
+test('after /clear the tree rebuilds, a pinned folder stays, and later draws do not rebuild again', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
-  const theme = { toml: 'dark_background = "#161622"\n', mtimeMs: 1 }
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '', theme }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }, ran)
   const state = clearsState(on)
   expect(ancestorsOf('/repo/a.ts', '')).toEqual([])
   expect(ancestorsOf('/repo2/a.ts', '/repo')).toEqual([])
@@ -23,7 +22,6 @@ test('after /clear the tree and theme rebuild, a pinned folder stays, and later 
   await clock.settle()
   const shown = await texts(ui)
   expect(shown).toContain(`"id":"${root}/a.ts"`)
-  expect(shown).toContain('"backgroundColor":"#161622"')
   const writes = state.writes.length
   await ui.redraw()
   await ui.redraw()
@@ -60,11 +58,10 @@ test('the tree rebuilds after /clear when the values are emptied before the sess
   await ui.unmount()
 })
 
-test('with no pane drawn, the prompt after /clear rebuilds the tree and theme on the pinned folder', { timeoutMs: 20_000 }, async ($, on) => {
+test('with no pane drawn, the prompt after /clear rebuilds the tree on the pinned folder', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
-  const theme = { toml: 'dark_background = "#161622"\n', mtimeMs: 1 }
-  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '', theme }, ran)
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs: { [root]: [['a.ts', 'file'], ['sub', 'dir']], [`${root}/sub`]: [['b.ts', 'file']] }, status: '', numstat: '' }, ran)
   const state = clearsState(on)
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
@@ -75,12 +72,11 @@ test('with no pane drawn, the prompt after /clear rebuilds the tree and theme on
   await clock.settle()
   await $.prompt.submit({ text: 'next', wait: false } as any)
   await clock.settle()
-  expect(state.writes).toContain('theme')
+  expect(state.writes).toContain('tree')
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
   await clock.settle()
   const shown = await texts(ui)
   expect(shown).toContain(`"id":"${root}/sub/b.ts"`)
-  expect(shown).toContain('"backgroundColor":"#161622"')
   await ui.unmount()
 })
 
