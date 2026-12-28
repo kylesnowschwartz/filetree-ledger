@@ -93,7 +93,9 @@ function paneActionsFor($: EngineInterface): PaneActions {
   return { pressHeader: id => pressHeader($, id), sync: () => syncer.sync(ioFor($)) }
 }
 
-function ioFor($: EngineInterface): Io {
+// The io of a subagent's call reads the subagent's directory as the session's, so it is built with
+// followsSession false and its tree stays on its folder.
+function ioFor($: EngineInterface, followsSession = true): Io {
   return {
     fs: { list: dir => $.fs.list(dir), stat: path => $.fs.stat(path), read: path => $.fs.read(path), exists: path => exists($, path) },
     process: { run: (argv, init) => $.process.run(argv, init) },
@@ -103,7 +105,7 @@ function ioFor($: EngineInterface): Io {
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
     env: { TMPDIR: () => $.env.get('TMPDIR') },
     os: () => osName($),
-    tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => followCwd($) },
+    tree: { get: () => get($), patch: fn => patch($, fn), followCwd: () => (followsSession ? followCwd($) : Promise.resolve(false)) },
   }
 }
 
@@ -250,12 +252,12 @@ export const register: Register = (on, options) => {
     return { text: `File tree on ${shortPath(root)}${rootChoice.followsCwd ? ' (follows the cwd)' : ''}.` }
   })
 
-  on('tool.call', async ($, e, next) => scanner.afterToolCall(ioFor($), e, next))
+  on('tool.call', async ($, e, next) => scanner.afterToolCall(ioFor($, !e.agentId), e, next))
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const result = await next(e)
     if (result.deny || result.isError || e.tool !== 'Read' || !settings.showReads) return result
-    void scanner.touched(ioFor($), [posix(e.file_path)], 'purple', true)
+    void scanner.touched(ioFor($, !e.agentId), [resolve(await cwdOf($), posix(e.file_path), host.home)], 'purple', true)
     return result
   })
 
@@ -266,7 +268,7 @@ export const register: Register = (on, options) => {
     const names = (result.result as { filenames?: string[] } | undefined)?.filenames
     if (!Array.isArray(names) || names.length === 0) return result
     const cwd = await cwdOf($)
-    void scanner.touched(ioFor($), names.slice(0, MATCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), host.home)), 'purple', true)
+    void scanner.touched(ioFor($, !e.agentId), names.slice(0, MATCH_REVEAL_LIMIT).map(f => resolve(cwd, posix(f), host.home)), 'purple', true)
     return result
   })
 

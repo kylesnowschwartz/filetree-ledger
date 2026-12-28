@@ -30,8 +30,10 @@ const MARK_FILE = /\/filetree-[^/]*\.mark$/
 export const MATCH_REVEAL_LIMIT = 60
 
 export type Since = { ms: number; mark: string; os: 'linux' | 'darwin' | 'win32' }
-// paths holds the folders and files the command names, the session's folder first.
+// paths holds the folders and files the command names, the folder the command ran in first.
 export type Job = { actions: GitAction[]; since: Since; initRepo: boolean; readOnly: boolean; paths: string[] }
+// The most folders one batch searches as work folders.
+const WORK_FOLDER_LIMIT = 4
 type Background = { p: Pending | null; job: Job; reads: string[] }
 
 export type ScanDeps = {
@@ -59,6 +61,9 @@ type Scan = {
   repo: string
   // The folders and files the commands name.
   paths: string[]
+  // The folders the commands ran in that git ignores, such as a subagent's worktree. Their files
+  // show although git ignores them.
+  workFolders: string[]
 }
 
 function taskEnds(text: string): [string, string][] {
@@ -139,7 +144,8 @@ export function createScanner(deps: ScanDeps) {
     const found = fresh.top
       ? await changedInRepo(io, root, since, before, fresh.ignored)
       : { hits: since.os === 'win32' ? [] : await changedOutsideRepo(io, fresh, since), gone: [] }
-    const hits = found.hits.filter(x => inside(root, x) && !underAny(x, ignored, root)).slice(0, FIND_LIMIT)
+    const worked = since.os === 'win32' ? [] : (await Promise.all(scan.workFolders.map(dir => changedSince(io, dir, since, 0, [], true)))).flat()
+    const hits = [...new Set([...found.hits.filter(x => inside(root, x) && !underAny(x, ignored, root)), ...worked])].slice(0, FIND_LIMIT)
     await lister.revealPaths(io, hits)
     const loaded = await io.tree.get()
     const dirs = [...new Set([loaded.root, ...openDirs(loaded), ...hits.map(dirname), ...found.gone.map(dirname)])].filter(d => inside(loaded.root, d))
@@ -175,11 +181,11 @@ export function createScanner(deps: ScanDeps) {
 
   // Files the commands read, flashed purple unless a write already toned them.
   async function toneReads(io: Io, scan: Scan, tones: Record<string, Tone>): Promise<void> {
-    const { root, ignored, reads } = scan
+    const { root, ignored, reads, workFolders } = scan
     const found: string[] = []
     for (const r of reads) {
       if (found.length >= READ_REVEAL_LIMIT) break
-      if (r !== root && inside(root, r) && !underAny(r, ignored, root) && (await io.fs.exists(r))) found.push(r)
+      if (r !== root && inside(root, r) && (!underAny(r, ignored, root) || workFolders.some(dir => inside(dir, r))) && (await io.fs.exists(r))) found.push(r)
     }
     if (found.length) {
       await lister.revealPaths(io, found)
@@ -226,7 +232,9 @@ export function createScanner(deps: ScanDeps) {
     const probed = await io.tree.get()
     if ((probed.top || probed.repos.length) && (writes || probed.top !== t.top || noted.gained)) await refresher.refresh(io)
     const fresh = await io.tree.get()
-    const scan: Scan = { root: t.root, fresh, ignored: new Set(fresh.ignored), since, before, actions, reads, repo: noted.tops[noted.tops.length - 1] ?? '', paths }
+    const ignored = new Set(fresh.ignored)
+    const workFolders = [...new Set(jobs.map(j => j.paths[0] ?? ''))].filter(dir => dir && dir !== t.root && inside(t.root, dir) && underAny(dir, ignored, t.root)).slice(0, WORK_FOLDER_LIMIT)
+    const scan: Scan = { root: t.root, fresh, ignored, since, before, actions, reads, repo: noted.tops[noted.tops.length - 1] ?? '', paths, workFolders }
     const tones: Record<string, Tone> = {}
     if (writes) await toneWrites(io, scan, tones)
     if (deps.shows().reads) await toneReads(io, scan, tones)
