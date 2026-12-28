@@ -17,6 +17,7 @@ import { BRANCH_ROW, openDirs } from '../tree/model'
 import { failAll, outcomes, type Pending, proven } from './outcomes'
 
 const NO_REPO_DEPTH = 4
+const DEEP_FOLDER_LIMIT = 6
 const FIND_LIMIT = 200
 const READ_REVEAL_LIMIT = 12
 // The most files of one Grep or Glob result that the tree reveals and flashes.
@@ -88,6 +89,15 @@ export function createScanner(deps: ScanDeps) {
     }
   }
 
+  // Outside a repo the search from the root stops NO_REPO_DEPTH levels down. Each open folder
+  // directly under the root, up to DEEP_FOLDER_LIMIT of them, is searched to any depth.
+  async function changedOutsideRepo(io: Pick<Io, 'process'>, t: FileTree, since: Since): Promise<string[]> {
+    const open = new Set(t.expanded)
+    const deep = t.nodes.filter(n => n.parent === t.root && n.kind === 'dir' && open.has(n.id)).slice(0, DEEP_FOLDER_LIMIT)
+    const found = await Promise.all([changedSince(io, t.root, since, NO_REPO_DEPTH), ...deep.map(n => changedSince(io, n.id, since, 0))])
+    return [...new Set(found.flat())]
+  }
+
   async function changedInRepo(io: Pick<Io, 'fs' | 'process'>, root: string, since: Since, before: Record<string, Change>, ignored: string[]): Promise<{ hits: string[]; gone: string[] }> {
     if (since.os !== 'win32') return { hits: await changedSince(io, root, since, 0, ignored), gone: [] }
     const files = refresher.changesIn(root)
@@ -103,7 +113,7 @@ export function createScanner(deps: ScanDeps) {
     const { root, fresh, ignored, since, before, actions } = scan
     const found = fresh.top
       ? await changedInRepo(io, root, since, before, fresh.ignored)
-      : { hits: since.os === 'win32' ? [] : await changedSince(io, root, since, NO_REPO_DEPTH), gone: [] }
+      : { hits: since.os === 'win32' ? [] : await changedOutsideRepo(io, fresh, since), gone: [] }
     const hits = found.hits.filter(x => inside(root, x) && !underAny(x, ignored, root)).slice(0, FIND_LIMIT)
     await lister.revealPaths(io, hits)
     const loaded = await io.tree.get()

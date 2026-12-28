@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NERD, paneProps, type Ran, texts, world } from './world'
+import { NERD, paneProps, type Ran, shimmer, texts, type World, world } from './world'
 
 test('macOS Claude Code app: desktop pane draws, selects, and scans after a shell command', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
@@ -68,6 +68,25 @@ test('Windows: backslash paths shimmer, open hands the path to PowerShell as dat
   await $.tool.call({ tool: 'Bash', command: 'echo x >> src/a.ts' } as any)
   await clock.settle()
   expect(ran.some(a => ['find', 'sh', 'uname', 'setsid', 'touch', 'cmd'].includes(a[0] ?? ''))).toBe(false)
+  await ui.unmount()
+})
+
+test('outside a repo a shell write is searched four levels down from the root, and to any depth in an open folder directly under the root', { timeoutMs: 20_000 }, async ($, on) => {
+  const ran: Ran = []
+  const root = '/home/k/code'
+  const deep = `${root}/proj/a/b/c/d/deep.txt`
+  const dirs = { [root]: [['proj', 'dir'], ['other', 'dir']], [`${root}/proj`]: [['a', 'dir']], [`${root}/proj/a`]: [['b', 'dir']], [`${root}/proj/a/b`]: [['c', 'dir']], [`${root}/proj/a/b/c`]: [['d', 'dir']], [`${root}/proj/a/b/c/d`]: [['deep.txt', 'file']], [`${root}/other`]: [] } as World['dirs']
+  const clock = world(on, { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: '', dirs, status: '', numstat: '', find: `${deep}\0` }, ran)
+  await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
+  await ui.post({ press: `${root}/proj` }, { in: 'rows' })
+  await clock.settle()
+  await $.tool.call({ tool: 'Bash', command: 'echo hi > proj/a/b/c/d/deep.txt' } as any)
+  await clock.settle()
+  const finds = ran.filter(a => a[0] === 'find')
+  expect(finds.map(f => [f[2], f.includes('-maxdepth')])).toEqual([[root, true], [`${root}/proj`, false]])
+  expect(await texts(ui)).toContain(shimmer('deep.txt', 'orange'))
   await ui.unmount()
 })
 
