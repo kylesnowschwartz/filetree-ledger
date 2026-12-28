@@ -369,7 +369,7 @@ test('follow on: a folder holding a row still lit from an earlier flash stays op
   await ui.unmount()
 })
 
-test('follow on: the folder holding the selected file and the cursor stays open', { timeoutMs: 20_000 }, async ($, on) => {
+test('follow on: the folder holding the cursor stays open', { timeoutMs: 20_000 }, async ($, on) => {
   const { ui, press, read, shows } = await threeFolders($, on)
   await press('a')
   await press('b')

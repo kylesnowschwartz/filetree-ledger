@@ -5,7 +5,7 @@ import type { ButtonProps } from '../button'
 import { SHIMMER, TONES } from '../flash/tones'
 import { BRANCH_ICON } from '../glyphs/git'
 import { outsideRows } from '../outside/rows'
-import { inside, relative } from '../paths/posix'
+import { relative } from '../paths/posix'
 import type { RowsProps } from '../rows'
 import { BRANCH_ROW, type Row, visibleRows } from '../tree/model'
 import { ADD_COLOR, countSegs, DEL_COLOR, focusOf, leftEdge, rowContext, rowModel } from './row-model'
@@ -56,7 +56,7 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
   // The repo the branch row is about: the one that holds the root, or the latest one below it.
   const repo = t.top ? t.root : (t.repos[t.repos.length - 1] ?? '')
   const outside = outsideRows(ctx, shortPath)
-  const fixed = 1 + (repo && t.branch ? 1 : 0) + (t.selected || latest ? 1 : 0) + outside.length
+  const fixed = 1 + (repo && t.branch ? 1 : 0) + (latest ? 1 : 0) + outside.length
   const room = roomFor(rows.length, input.bodyRows, fixed, nativeScroll)
   const isLit = (id: string) => bright.has(id) || dimmed.has(id)
   const focus = focusOf(t, followClaude)
@@ -167,17 +167,10 @@ export function renderPane(el: Elements['terminal'] | Elements['desktop'], input
       )}
       {input.rows({ rows: [...specs, ...outside], active: t.cursor, activeBg: theme.selection, hoverBg: faint(theme.selection), tones: SHIMMER, pointer, ...(bar ? { bar } : {}) })}
       <Box flexGrow={1} />
-      {(t.selected || latest) && (
+      {latest && (
         <Box flexDirection="row">
-          {t.selected ? (
-            <Box flexShrink={1}>
-              <Text dimColor wrap="truncate-start">
-                selected: {t.selected !== t.root && inside(t.root, t.selected) ? t.selected.slice(t.root.endsWith('/') ? t.root.length : t.root.length + 1) : shortPath(t.selected)}
-              </Text>
-            </Box>
-          ) : null}
           <Box flexGrow={1} />
-          {latest && chip(latest)}
+          {chip(latest)}
         </Box>
       )}
     </Box>

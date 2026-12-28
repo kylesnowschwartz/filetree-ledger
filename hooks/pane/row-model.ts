@@ -115,7 +115,7 @@ export function rowSpec(r: Row, ctx: RowContext): RowSpec {
       ? { text: name, color: held, bold: isBright }
       : lit
         ? { text: name, shimmer: tone, dim: isDim, bold: isBright }
-        : { text: name, color: nameColor, bold: n.id === t.selected, strike: status === 'D' && n.kind !== 'dir' },
+        : { text: name, color: nameColor, strike: status === 'D' && n.kind !== 'dir' },
     ...(more ? [{ text: more, color: theme.muted }] : []),
   ]
   const right: Seg[] = []

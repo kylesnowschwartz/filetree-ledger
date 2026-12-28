@@ -34,7 +34,7 @@ test('a file row: indent, caret space, glyph, name, then its line counts and git
   const spec = rowSpec(row(node('/r/src/a.ts'), 1), ctx)
   expect(spec.id).toBe('/r/src/a.ts')
   expect(text(spec.left)).toBe('    · a.ts')
-  expect(spec.left[3]).toEqual({ text: 'a.ts', color: GIT_COLOR.M, bold: false, strike: false })
+  expect(spec.left[3]).toEqual({ text: 'a.ts', color: GIT_COLOR.M, strike: false })
   expect(spec.right).toEqual([
     { text: ' +3', color: ADD_COLOR },
     { text: ' -1', color: DEL_COLOR },
@@ -59,7 +59,7 @@ test('a closed folder shows one letter for what is below it, coloured to match: 
   expect(src.left[2]).toEqual({ text: '■ ', color: GIT_COLOR['?'] })
   expect(src.left[3]).toMatchObject({ text: 'src', color: GIT_COLOR['?'] })
   const gone = parseGit(' D old/a.ts\0', '/r', '')
-  expect(rowSpec(row(node('/r/old', 'dir')), context({ git: gone.git, folderStatus: gone.folderStatus })).left[3]).toEqual({ text: 'old', color: theme.urgent, bold: false, strike: false })
+  expect(rowSpec(row(node('/r/old', 'dir')), context({ git: gone.git, folderStatus: gone.folderStatus })).left[3]).toEqual({ text: 'old', color: theme.urgent, strike: false })
   const conflicted = parseGit(' M src/a.ts\0?? src/b.ts\0 D src/c.ts\0UU src/lib/d.ts\0', '/r', '')
   const ctx = context({ git: conflicted.git, folderStatus: conflicted.folderStatus })
   expect(rowSpec(row(node('/r/src', 'dir')), ctx).right).toEqual([{ text: ' U', color: theme.urgent, bold: true }])

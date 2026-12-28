@@ -199,7 +199,8 @@ async function pressHeader($: EngineInterface, id: string): Promise<void> {
     await watchRepo($)
   } else if (id === 'hidden') await patch($, cur => ({ showHidden: !cur.showHidden }))
   else if (id === 'touched') await patch($, cur => ({ touchedOnly: !cur.touchedOnly, scroll: null }))
-  else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))}
+  else if (id === 'collapse') await patch($, cur => ({ expanded: [], showsAll: [], nodes: dropBelow(cur.nodes, cur.nodes.filter(x => x.parent === cur.root && x.kind === 'dir').map(x => x.id)) }))
+}
 
 function shortPath(path: string): string {
   return host.home && inside(host.home, path) ? `~${path.slice(host.home.length)}` : path
@@ -315,8 +316,6 @@ export const register: Register = (on, options) => {
     if (rootChoice.owesRebuild) await rebuildAfterClear($)
     else if (!(await followCwd($))) void syncer.sync(ioFor($))
     const t = await get($)
-    const context = [...(e.context ?? [])]
-    if (t.selected && (await exists($, t.selected))) context.push(`The user has this file selected in the file tree; "this" or "it" in the prompt likely refers to it: ${t.selected}`)
     // A mention is relative to where the session runs, which a pinned tree root need not be.
     const cwd = await cwdOf($)
     const mentions = [...e.text.matchAll(/@([^\s"'`]+)/g)]
@@ -338,7 +337,7 @@ export const register: Register = (on, options) => {
         if (found.length) await reveal($, found)
       })()
     }
-    return next(context.length ? { ...e, context } : e)
+    return next(e)
   })
 
   // A task notification is a delivery row; an organization's security mod skips user mods on prompt.attachment.

@@ -43,7 +43,7 @@ From the first file that Claude touches in a session, the tree shows touched row
 |---|---|
 | A file that Claude touched, and each folder above it | Yes |
 | A row with a git status letter | Yes |
-| The cursor row, the selected file, and each folder above them | Yes |
+| The cursor row and each folder above it | Yes |
 | A folder that you opened with a click, and each folder above it | Yes |
 | Any other row | No |
 
@@ -85,7 +85,7 @@ All settings are in `/config` under filetree.
 
 | Input | Action |
 |---|---|
-| Click on a file | Selects the file |
+| Click on a file | Moves the cursor to the file |
 | Click on a closed folder | Opens the folder with every row shown |
 | Click on an open folder that ends in `⋯` | Shows the hidden rows. On a row of several folders, each click shows the rows of one folder, the deepest first |
 | Click on any other open folder | Closes the folder |

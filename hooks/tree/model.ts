@@ -23,7 +23,7 @@ export function holderOf(r: Row): string {
 export const BRANCH_ROW = '#branch'
 
 // The layout of the trees this build stores.
-export const TREE_SHAPE = 10
+export const TREE_SHAPE = 11
 
 // A folder with this many quiet rows hides them.
 const QUIET_LIMIT = 1
@@ -37,7 +37,6 @@ export function emptyTree(root: string): FileTree {
     nodes: [],
     expanded: [],
     cursor: '',
-    selected: '',
     showHidden: true,
     git: {},
     folderStatus: {},
@@ -123,7 +122,7 @@ export function replaceChildren(nodes: FileNode[], listed: Map<string, FileNode[
 // The rows of the open folders, top to bottom. Once a file in the tree is lit or traced, and while
 // touchedOnly is true, a folder with QUIET_LIMIT or more quiet rows hides them, unless it is in
 // showsAll. A row is quiet when it has no git status letter and is none of these, nor above one of
-// them: a lit or traced file, the cursor row, the selected file, an open folder in showsAll. A
+// them: a lit or traced file, the cursor row, an open folder in showsAll. A
 // folder whose one shown row is an open folder joins it on one row, which stands for the deepest
 // folder.
 export function visibleRows(t: FileTree): Row[] {
@@ -141,7 +140,7 @@ export function visibleRows(t: FileTree): Row[] {
   const loud = new Set<string>()
   const full = new Set(t.showsAll)
   const open = new Set(t.expanded)
-  if (hiding) for (const id of [...touched, t.cursor, t.selected, ...t.showsAll.filter(dir => open.has(dir))]) if (id) for (const a of [id, ...ancestorsOf(id, t.root)]) loud.add(a)
+  if (hiding) for (const id of [...touched, t.cursor, ...t.showsAll.filter(dir => open.has(dir))]) if (id) for (const a of [id, ...ancestorsOf(id, t.root)]) loud.add(a)
   const isQuiet = (n: FileNode) => !loud.has(n.id) && !t.git[n.id] && !t.folderStatus[n.id]
   const shownIn = (dir: string): { list: FileNode[]; hides: boolean } => {
     const all = kids.get(dir) ?? []

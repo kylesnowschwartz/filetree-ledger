@@ -33,9 +33,9 @@ test('after a touch a folder hides its quiet rows, and a folder left with one op
   expect(drawn(tree({ flash: { bright: ['/r/a/b/g'], dimmed: ['/r/a', '/r/a/b'], tones: {}, steady: [] } }))).toEqual(['a/b ⋯', '  g'])
 })
 
-test('a git letter, the cursor and the selected file keep a row', async () => {
-  const t = tree({ trace: [touch('/r/a/b/g')], git: { '/r/x': 'M' }, cursor: '/r/a/q', selected: '/r/a/b/i' })
-  expect(drawn(t)).toEqual(['a ⋯', '  b ⋯', '    g', '    i', '  q', 'x'])
+test('a git letter and the cursor keep a row', async () => {
+  const t = tree({ trace: [touch('/r/a/b/g')], git: { '/r/x': 'M' }, cursor: '/r/a/q' })
+  expect(drawn(t)).toEqual(['a ⋯', '  b ⋯', '    g', '  q', 'x'])
   expect(drawn(tree({ trace: [touch('/r/w')], folderStatus: { '/r/a': 'M' }, expanded: [] }))).toEqual(['a', 'w'])
 })
 
