@@ -256,24 +256,15 @@ test('follow off: reads, writes and folders Claude opens above the view never mo
   await ui.unmount()
 })
 
-test('copies paths, Home and End, and a commit made outside Claude refreshes git status', { timeoutMs: 20_000 }, async ($, on) => {
+test('Home and End, and a commit made outside Claude refreshes git status', { timeoutMs: 20_000 }, async ($, on) => {
   const ran: Ran = []
   const root = '/home/k/proj'
   const w: World = { os: 'linux', env: { HOME: '/home/k' }, cwd: root, top: root, dirs: { [root]: [['.git', 'dir'], ['a.txt', 'file'], ['b.txt', 'file'], ['c.txt', 'file']], [`${root}/.git`]: [['index', 'file'], ['HEAD', 'file']] }, status: '## main\0', numstat: '', mtimes: {} }
   const clock = world(on, w, ran)
-  const copied: string[] = []
-  on('ui.copy', (_$: any, e: any) => {
-    copied.push(e.text)
-    return { value: { isCopied: true } }
-  })
   await $.session.start({ cwd: root, surface: 'terminal', isInteractive: true })
   await clock.settle()
   const ui = await $.ui.mount({ plugin: 'filetree', surface: 'terminal', component: 'Pane', requestId: 'filetree', props: paneProps(60) })
   await clock.settle()
-  await ui.post({ copy: `${root}/b.txt` }, { in: 'rows' })
-  await ui.post({ copy: `${root}/b.txt`, shift: true }, { in: 'rows' })
-  await clock.settle()
-  expect(copied).toEqual(['b.txt', `${root}/b.txt`])
   await ui.post({ key: 'end' }, { in: 'rows' })
   await clock.settle()
   const rowsOf = async () => ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Client').props.props

@@ -34,7 +34,6 @@ The pane opens when a session starts and follows the session's working directory
 |---|---|
 | Open the pane, or show another folder | `/filetree` or `/filetree <path>` |
 | Tell Claude which file you mean | Click a file. Claude gets its path with your next prompt |
-| Copy a path | `y` copies the path relative to the folder the tree shows. `Y` copies the full path |
 | Change the width | Drag the pane's left edge |
 
 ## Colors

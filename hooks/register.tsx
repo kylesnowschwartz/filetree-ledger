@@ -101,7 +101,7 @@ function ioFor($: EngineInterface, followsSession = true): Io {
     process: { run: (argv, init) => $.process.run(argv, init) },
     clock: { now: () => $.clock.now(), after: (ms, fn) => $.clock.after(ms, fn), every: (ms, fn) => $.clock.every(ms, fn) },
     activity: { get: () => activities($), update: fn => setActivities($, fn) },
-    ui: { toast: text => $.ui.toast(text), copy: args => $.ui.copy(args), redraw: () => $.ui.invalidate('ui.render'), shortPath },
+    ui: { toast: text => $.ui.toast(text), redraw: () => $.ui.invalidate('ui.render'), shortPath },
     session: { cwd: () => cwdOf($), id: () => $.session.id() },
     env: { TMPDIR: () => $.env.get('TMPDIR') },
     os: () => osName($),
